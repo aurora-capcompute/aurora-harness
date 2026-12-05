@@ -1,0 +1,6 @@
+# Your settings and key, your own skills, and everything the server writes.
+.env
+skills.local/
+.local/
+docs/*
+!docs/.gitkeep

@@ -1,0 +1,15 @@
+{
+  "description": "The model that runs the agent: DeepSeek",
+  "instructions": "",
+  "syscalls": [
+    {
+      "syscall": "core.openaiApi",
+      "hidden": true,
+      "base_url": "https://api.deepseek.com",
+      "api_key": {"secret": "LLM_KEY"},
+      "default_model": "deepseek-flash",
+      "provider": "deepseek",
+      "capabilities": [{"operation": "chat"}]
+    }
+  ]
+}

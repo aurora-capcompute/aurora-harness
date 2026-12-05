@@ -1,0 +1,7 @@
+{
+  "description": "Ask a person to approve before going on",
+  "instructions": "Before an action that a person should confirm, or to ask a yes-or-no question, call core_gate with a message that says what the person approves. The call waits until the person decides. An approval answers {\"approved\":true}. A denial fails the call, and a note from the person is a new instruction.",
+  "syscalls": [
+    {"syscall": "core.gate"}
+  ]
+}

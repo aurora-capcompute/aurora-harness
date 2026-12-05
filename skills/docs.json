@@ -1,0 +1,13 @@
+{
+  "description": "The operator's documents and the lessons saved from earlier runs",
+  "instructions": "Look in the documents with core_docs before you guess a name, a command or a procedure: grep for an exact name or error text, search for a topic, then read the document. When you learn something that later runs should know, save it with the remember operation. A person approves each lesson.",
+  "syscalls": [
+    {"syscall": "core.docs", "capabilities": [
+      {"operation": "grep", "labels": ["docs_data"]},
+      {"operation": "list", "labels": ["docs_data"]},
+      {"operation": "read", "labels": ["docs_data"]},
+      {"operation": "search", "labels": ["docs_data"]},
+      {"operation": "remember", "require_approval": true, "labels": ["docs_data"]}
+    ]}
+  ]
+}

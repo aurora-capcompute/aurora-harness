@@ -1,0 +1,7 @@
+{
+  "description": "Session scratch memory",
+  "instructions": "Large tool results are saved in scratch memory; read them back with core.scratch or the summarize tool instead of asking for them again.",
+  "syscalls": [
+    {"syscall": "core.scratch", "capabilities": [{"operation": "store"}, {"operation": "get"}, {"operation": "put"}, {"operation": "list"}, {"operation": "search"}]}
+  ]
+}

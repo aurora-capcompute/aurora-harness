@@ -1,0 +1,102 @@
+"""A fake OpenAI-compatible Chat Completions server, to run Aurora without a model.
+
+    python3 -I local-agent/dev/fake-model.py [port]      # default 18999
+
+It answers the agent deterministically from the last user message:
+  - contains "tool":     reasoning + a core_internet GET of https://example.com/ and a
+                         core_scratch__list, then (after the tool results) a Markdown answer
+  - contains "approval": the same, but GET https://example.org/ (grant it with
+                         require_approval to exercise the approval flow)
+  - contains "abort":    opens a section (sys_begin), fetches https://example.com/,
+                         then calls sys_abort, twice, before answering: the process
+                         gets three revisions, each forked at the section's start
+  - anything else:       reasoning + a short Markdown answer
+Point a test instance's model.json skill at it: base_url http://127.0.0.1:18999/v1 with
+allow_insecure_http, provider deepseek, default_model deepseek-fake, any key
+(the recipe is in AGENTS.md).
+"""
+import json
+import sys
+import http.server
+
+ANSWER = """## Result
+
+Found on **example.com**, with `inline code` and a [link](https://example.com):
+
+1. a *placeholder* domain
+2. reserved by IANA
+   - nested point
+
+| Field | Value |
+|:------|------:|
+| status | 200 |
+
+```go
+fmt.Println("hello")
+```
+
+> A quote, and an image that must render as a link: ![img](https://example.invalid/x.png)
+"""
+
+
+# How many times the "abort" mode has aborted since it last answered.
+ABORTS = {"count": 0}
+
+
+def call(name, args):
+    return {"role": "assistant", "reasoning_content": "Next step: " + name + ".", "content": "",
+            "tool_calls": [{"id": "call_" + name, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}]}
+
+
+def reply(body):
+    messages = body.get("messages", [])
+    user = next((m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), "")
+    text = str(user).lower()
+    if "abort" in text:
+        last = messages[-1] if messages else {}
+        tool = last.get("name") if last.get("role") == "tool" else None
+        if tool is None:
+            return call("sys_begin", {})
+        if tool == "sys_begin":
+            return call("core_internet", {"method": "GET", "url": "https://example.com/"})
+        if ABORTS["count"] < 2:
+            ABORTS["count"] += 1
+            return call("sys_abort", {"reason": "the page did not settle it; running the section again"})
+        ABORTS["count"] = 0
+        return {"role": "assistant", "reasoning_content": "Third time; answering.", "content": "Answered after the section ran **three** times."}
+    if messages and messages[-1].get("role") == "tool":
+        return {"role": "assistant", "reasoning_content": "The tools answered; I can write the answer.", "content": ANSWER}
+    if "tool" in text or "approval" in text:
+        url = "https://example.org/" if "approval" in text else "https://example.com/"
+        return {"role": "assistant", "reasoning_content": "I should fetch " + url + " and check my scratch memory.",
+                "content": "Let me look that up.",
+                "tool_calls": [
+                    {"id": "call_1", "type": "function", "function": {"name": "core_internet", "arguments": json.dumps({"method": "GET", "url": url})}},
+                    {"id": "call_2", "type": "function", "function": {"name": "core_scratch__list", "arguments": json.dumps({})}}]}
+    return {"role": "assistant", "reasoning_content": "A direct question; no tools needed.",
+            "content": "**Fake answer** to: " + str(user)[-80:]}
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        message = reply(body)
+        out = json.dumps({
+            "id": "fake", "object": "chat.completion", "model": body.get("model"),
+            "choices": [{"index": 0, "message": message,
+                         "finish_reason": "tool_calls" if message.get("tool_calls") else "stop"}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 50, "total_tokens": 150},
+        }).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    def log_message(self, *args):
+        pass
+
+
+if __name__ == "__main__":
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 18999
+    http.server.HTTPServer(("127.0.0.1", port), Handler).serve_forever()
