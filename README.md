@@ -86,42 +86,58 @@ Lessons the agent saves (with your approval) go to `docs/lessons/`.
 
 ## MCP servers
 
-Two optional servers give the agent more to work with. Each is installed once,
-then started and stopped on its own; installing writes its skill to
+Two optional servers give the agent more to work with. Each is set up once,
+then started and stopped on its own; setting it up writes its skill to
 `skills.local/`, so restart Aurora (`./aurora restart`) to add it.
 
 | Server | What the agent gets | Needs |
 | --- | --- | --- |
-| `serena` | code by its symbols, over language servers: find a symbol, its references and implementations, diagnostics; edit a symbol's body, insert, replace text, create files, rename and delete symbols ([Serena](https://github.com/oraios/serena) v2.1.0) | [uv](https://docs.astral.sh/uv/); per language: Go (gopls, installed for you), Rust (rust-analyzer, installed with rustup), TypeScript and JavaScript (Node.js) |
+| `serena-<project>` | a project's code by its symbols, over language servers: find a symbol, its references and implementations, diagnostics; edit a symbol's body, insert, replace text, create files, rename and delete symbols ([Serena](https://github.com/oraios/serena) v2.1.0) | [uv](https://docs.astral.sh/uv/); per language: Go (gopls, installed for you), Rust (rust-analyzer, installed with rustup), TypeScript and JavaScript (Node.js) |
 | `firefox` | a Firefox it drives: open pages, read them, click, fill and type ([firefox-mcp](https://github.com/mozilla/firefox-mcp) 0.11.2, through [supergateway](https://github.com/supercorp-ai/supergateway)) | Firefox, Node.js 20.19 or later |
 
 ```sh
-./aurora mcp serena install --project ~/code/myapp   # makes ~/code/myapp/.serena/project.yml if it has none
-./aurora mcp serena start
+./aurora mcp serena add ~/code/myapp                 # serena-myapp; --name to call it something else
+./aurora mcp serena add ~/code/api --languages go     # another project, another server: serena-api
+./aurora mcp serena start                             # every project's server
 ./aurora mcp firefox install                          # --window to see the browser
 ./aurora mcp firefox start
 ./aurora restart                                      # adds their skills
 ./aurora mcp                                          # what is installed, what runs, where
 ```
 
+- **Projects.** Each project you add is a server of its own, `serena-<name>`, on a
+  port of its own, with a skill of its own: `skills.local/serena-<name>.json`, whose
+  tools reach that project only. A process can name the projects it works on
+  (`./aurora ask -s serena-myapp,model "…"`). Serena's settings for a project, its
+  `project.yml` and its caches stay in `.local/mcp/serena-<name>/`: nothing is written
+  into the project. `./aurora mcp serena remove NAME` forgets one and leaves its code
+  as it is.
 - **Languages.** `--languages go,rust,typescript` is the default; `typescript` covers
-  JavaScript. An existing `.serena/project.yml` keeps its settings and gains a
-  language it lacks. `./aurora mcp serena start --project DIR` serves another
-  project.
+  JavaScript. Adding a project again keeps its `project.yml` and adds a language it
+  lacks.
 - **Approvals.** None: Serena reads and edits the project, and the browser opens
   pages, clicks and types, with no one asked. Keep the project in git and review
-  what Serena changed; the browser has a profile of its own, with none of your
-  logins. Serena's shell tool and memories, and the browser's uploads and screenshots, are
+  what Serena changed; the browser starts from an empty profile, with none of your
+  logins.
+- **The browser reaches public pages only**, like the `web` skill: it opens `http` and
+  `https` URLs, and `mcp/firefox/private.pac` sends loopback (Aurora's own API and
+  UI, the other MCP servers), private and link-local addresses to a proxy that
+  refuses them. Serena's shell tool and memories, and the browser's uploads and screenshots, are
   not granted at all.
-- **State.** Serena keeps its language servers warm, and the browser keeps its tabs,
-  for as long as each runs. The browser has its own profile in `.local/mcp/firefox/`,
-  never yours.
-- **Other commands.** `./aurora mcp NAME stop | restart | status | logs`;
+- **State.** Each Serena server keeps its project's language servers warm for as long
+  as it runs. Each
+  Aurora session gets a Firefox of its own, so sessions use the browser at the same
+  time without meeting: its tabs last as long as the session's connection to the
+  server (30 minutes idle), in a new profile under `.local/mcp/firefox/sessions/`,
+  never yours, deleted when the connection ends. Cookies and logins go with it.
+- **Other commands.** `./aurora mcp NAME stop | restart | status | logs`, where NAME is
+  `firefox` or `serena-<name>`;
   `./aurora mcp start | stop` for every installed server; `./aurora mcp NAME skill`
   pins the running server's tools in its skill again (after an upgrade, with Aurora
-  up); `install --force` replaces a skill you edited with the shipped one, keeping
-  yours in `.local/mcp/NAME/`.
-- Both listen on `127.0.0.1` only (Serena on 9121, Firefox on 9122; `--port` at install).
+  up); `firefox install --force` or `serena add DIR --force` replaces a skill you
+  edited with the shipped one, keeping yours in `.local/mcp/NAME/`.
+- All listen on `127.0.0.1` only: Firefox on 9122, the Serena projects on the first
+  free ports from 9121 (`--port` at `install` or `add`).
 
 ## Safety
 
