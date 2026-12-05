@@ -1,0 +1,353 @@
+#!/usr/bin/env bash
+# Aurora, ready to run: prebuilt aurora-dist, debug UI and agent, with a
+# default set of skills. Clone this repository, put the model's key in .env,
+# and run ./aurora up.
+#
+#   ./aurora [--env FILE] up       start aurora-dist and the debug UI, and open the UI
+#   ./aurora down                  stop both
+#   ./aurora restart               down, then up (picks up .env changes; skill edits need none)
+#   ./aurora status                what runs, health, waiting approvals
+#   ./aurora logs [dist|ui]        follow a log (default dist)
+#   ./aurora ask [-c] [-p PROGRAM] [-s SKILL,…] [-H] "…"
+#                                  run once: -c continues the last session, -s names the
+#                                  skills (default every one), -H reads no history
+#   ./aurora skills                list the skills, as the server compiles them
+#   ./aurora tasks                 list calls waiting for approval
+#   ./aurora api METHOD PATH [JSON]   raw call to the /v1 API over the socket
+#   ./aurora check                 a self-test with a fake model: needs no key, touches no data
+#   ./aurora rebuild [--src DIR] [--workspace]
+#                                  build the binaries and the agent for this machine from the
+#                                  sources in DIR (default: the directory above this one)
+#   ./aurora reset                 stop, and delete every local session (.local/data)
+#
+# --env FILE (or AURORA_ENV_FILE) names the settings file; the default is .env here.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LOCAL="$ROOT/.local"
+RUN="$LOCAL/run"
+DATA="$LOCAL/data"
+SOCK="$DATA/aurora.sock"
+PROGRAMS="$ROOT/programs"
+SOURCES=(capcompute aurora-capcompute aurora-dist aurora-brains aurora-debug-ui)
+
+say()  { printf '\033[1;36m›\033[0m %s\n' "$*" >&2; }
+die()  { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; exit 1; }
+
+# platform names the binaries this machine runs.
+platform() {
+  local os arch
+  os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+  arch="$(uname -m)"
+  [[ $arch == x86_64 ]] && arch=amd64
+  [[ $arch == aarch64 ]] && arch=arm64
+  echo "$os-$arch"
+}
+BIN="$ROOT/bin/$(platform)"
+
+ENV_FILE="${AURORA_ENV_FILE:-$ROOT/.env}"
+
+load_env() {
+  if [[ ! -f "$ENV_FILE" ]]; then
+    [[ $ENV_FILE == "$ROOT/.env" ]] || die "no settings file at $ENV_FILE"
+    (umask 077; cp "$ROOT/.env.example" "$ENV_FILE")
+    die "created .env from .env.example: put the model's key in AURORA_SECRET_LLM_KEY, then run ./aurora up"
+  fi
+  set -a; . "$ENV_FILE"; set +a
+  [[ -n "${AURORA_SECRET_LLM_KEY:-}" ]] || die "AURORA_SECRET_LLM_KEY is empty in $ENV_FILE: put the model's key there"
+  : "${AURORA_UI_ADDR:=127.0.0.1:8090}"
+  : "${AURORA_SKILLS_EXTRA:=$ROOT/skills.local}"
+}
+
+# binaries checks that this machine has binaries and that they are the ones
+# released: SHA256SUMS lists every binary and program file.
+binaries() {
+  [[ -x "$BIN/aurora-dist" && -x "$BIN/aurora-debug-ui" ]] ||
+    die "no binaries for $(platform) in bin/: build them with ./aurora rebuild (needs the sources, Go and Rust)"
+  (cd "$ROOT" && grep -E " (bin/$(platform)|programs)/" SHA256SUMS | shasum -a 256 -c --quiet -) ||
+    die "a binary does not match SHA256SUMS: run git checkout to restore it, or ./aurora rebuild"
+}
+
+# skills assembles the skills directory the server reads: every default skill
+# in skills/, then every skill in the extra directory (skills.local/ unless
+# AURORA_SKILLS_EXTRA says otherwise), which replaces a default of its name.
+skills() {
+  local dir="$LOCAL/skills" file
+  rm -rf "$dir"; mkdir -p "$dir"
+  for file in "$ROOT"/skills/*.json; do ln -s "$file" "$dir/"; done
+  if [[ -d "$AURORA_SKILLS_EXTRA" ]]; then
+    for file in "$AURORA_SKILLS_EXTRA"/*.json; do
+      [[ -e "$file" ]] && ln -sf "$file" "$dir/"
+    done
+  fi
+  echo "$dir"
+}
+
+pid_alive() { [[ -f "$RUN/$1.pid" ]] && kill -0 "$(cat "$RUN/$1.pid")" 2>/dev/null; }
+
+healthy() { curl -sf --unix-socket "$1" http://aurora/healthz >/dev/null 2>&1; }
+
+api() { # METHOD PATH [JSON]
+  local args=(-sS --fail-with-body --unix-socket "$SOCK" -X "$1" "http://aurora$2")
+  [[ $# -ge 3 ]] && args+=(-H 'Content-Type: application/json' --data "$3")
+  local out
+  out="$(curl "${args[@]}" 2>/dev/null)" || die "$1 $2 failed: ${out:-aurora-dist unreachable}"
+  printf '%s\n' "$out"
+}
+
+json() { python3 -c "import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1]))" "$1"; }
+
+# start_dist starts aurora-dist in the background with the given data
+# directory, skills and pid file, and waits until it answers.
+start_dist() { # DATA SKILLS LOG PIDFILE [extra flags…]
+  local data="$1" skills_dir="$2" log="$3" pidfile="$4"; shift 4
+  mkdir -p "$data" "$(dirname "$log")" "$(dirname "$pidfile")"
+  # Only nohup is backgrounded, so $! is the server's own pid.
+  (cd "$data" || exit 1
+   nohup "$BIN/aurora-dist" -data "$data" -programs "$PROGRAMS" -skills "$skills_dir" "$@" >>"$log" 2>&1 &
+   echo $! > "$pidfile")
+  local sock="$data/aurora.sock"
+  for _ in $(seq 1 75); do
+    healthy "$sock" && return 0
+    kill -0 "$(cat "$pidfile")" 2>/dev/null || { tail -20 "$log" >&2; die "aurora-dist exited; log above"; }
+    sleep 0.2
+  done
+  die "aurora-dist did not become healthy; see $log"
+}
+
+cmd_up() {
+  load_env
+  pid_alive dist && die "already running; use ./aurora restart"
+  binaries
+  mkdir -p "$RUN" "$LOCAL/logs" "$DATA" "$ROOT/docs"
+  # Fingerprints of injected credentials in the audit trail are keyed by this.
+  [[ -f "$LOCAL/audit.key" ]] || (umask 077; openssl rand -hex 32 > "$LOCAL/audit.key")
+  export AURORA_AUDIT_KEY_FILE="$LOCAL/audit.key"
+  local skills_dir; skills_dir="$(skills)"
+
+  say "starting aurora-dist (socket $SOCK)"
+  start_dist "$DATA" "$skills_dir" "$LOCAL/logs/dist.log" "$RUN/dist.pid" -docs "$ROOT/docs"
+
+  say "starting the debug UI on http://$AURORA_UI_ADDR"
+  (cd "$LOCAL" || exit 1
+   nohup "$BIN/aurora-debug-ui" -dist "unix://$SOCK" -addr "$AURORA_UI_ADDR" >>"$LOCAL/logs/ui.log" 2>&1 &
+   echo $! > "$RUN/ui.pid")
+  sleep 0.5; pid_alive ui || { tail -20 "$LOCAL/logs/ui.log" >&2; die "the debug UI exited; log above"; }
+
+  say "up $(cat "$ROOT/VERSION"): skills: $(ls "$skills_dir" | sed 's/\.json//' | tr '\n' ' ')"
+  [[ "${AURORA_NO_OPEN:-}" == 1 ]] || open "http://$AURORA_UI_ADDR" 2>/dev/null || true
+}
+
+cmd_down() {
+  local name
+  for name in ui dist; do
+    if pid_alive "$name"; then
+      kill "$(cat "$RUN/$name.pid")"
+      for _ in $(seq 1 75); do pid_alive "$name" || break; sleep 0.2; done
+      say "stopped $name"
+    fi
+    rm -f "$RUN/$name.pid"
+  done
+}
+
+cmd_status() {
+  local name
+  echo "version: $(cat "$ROOT/VERSION") ($(platform))"
+  for name in dist ui; do
+    if pid_alive "$name"; then echo "$name: running (pid $(cat "$RUN/$name.pid"))"; else echo "$name: stopped"; fi
+  done
+  if healthy "$SOCK"; then
+    echo "health: ok"
+    echo "waiting approvals: $(api GET /v1/tasks | json 'len(d)')"
+  fi
+}
+
+cmd_ask() {
+  local continue=0 program="" skills="-" history=1
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -c) continue=1; shift ;;
+      -p) program="${2:-}"; shift 2 ;;
+      -s) skills="${2:-}"; shift 2 ;;
+      -H) history=0; shift ;;
+      *) break ;;
+    esac
+  done
+  [[ $# -ge 1 ]] || die 'usage: ./aurora ask [-c] [-p PROGRAM] [-s SKILL,…] [-H] "your message"'
+  healthy "$SOCK" || die "aurora is not running; ./aurora up"
+  local input="$*" session
+  if [[ $continue == 1 && -f "$RUN/last_session" ]]; then
+    session="$(cat "$RUN/last_session")"
+  else
+    session="$(api POST /v1/sessions '{"tags":{"via":"cli"}}' | json 'd["session"]["id"]')"
+  fi
+  mkdir -p "$RUN"; echo "$session" > "$RUN/last_session"
+  local body proc status last=""
+  body="$(python3 -c '
+import json, sys
+text, program, skills, history = sys.argv[1:]
+b = {"input": text, "share_process_history": history == "1"}
+if program: b["program"] = program
+if skills != "-": b["skills"] = [s for s in skills.split(",") if s]
+print(json.dumps(b))' "$input" "$program" "$skills" "$history")"
+  proc="$(api POST "/v1/sessions/$session/processes" "$body" | json 'd["id"]')"
+  say "session $session · process $proc"
+  while :; do
+    local snap; snap="$(api GET "/v1/processes/$proc")"
+    status="$(json 'd["status"]' <<<"$snap")"
+    if [[ "$status" != "$last" ]]; then
+      say "$status"
+      [[ "$status" == waiting_for_task ]] && say "waiting for a timer or an approval: decide in the debug UI (http://${AURORA_UI_ADDR:-127.0.0.1:8090}) or with ./aurora tasks"
+      last="$status"
+    fi
+    case "$status" in
+      completed) json 'd.get("answer","")' <<<"$snap"; return 0 ;;
+      failed|stopped|interrupted|broken) json 'd.get("error","")' <<<"$snap" >&2; return 1 ;;
+    esac
+    sleep 1
+  done
+}
+
+cmd_skills() {
+  api GET /v1/skills | python3 -c '
+import json, sys
+for s in json.load(sys.stdin):
+    line = s["name"] + ": " + (s.get("description") or "") + "  [" + (", ".join(s["grants"]) or "no grants") + "]"
+    if s.get("error"):
+        line += "  ✗ " + s["error"]
+    print(line)'
+}
+
+cmd_tasks() {
+  api GET /v1/tasks | python3 -m json.tool
+  echo "resolve: ./aurora api POST /v1/tasks/<id>/resolve '{\"resolution\":{\"decision\":\"approved\"}}'" >&2
+}
+
+# check_cleanup stops what cmd_check started and removes its directory. It
+# runs on exit, after cmd_check returned, so it reads globals, and it goes on
+# past a process that is already gone.
+check_cleanup() {
+  set +e
+  kill "$CHECK_MODEL" 2>/dev/null
+  [[ -f "$CHECK_DIR/dist.pid" ]] && kill "$(cat "$CHECK_DIR/dist.pid")" 2>/dev/null
+  rm -rf "$CHECK_DIR"
+}
+
+# cmd_check runs a throwaway server, with the fake model in dev/, the default
+# skills and one question: it proves the binaries, the agent and the skills
+# work on this machine, with no key and without touching .local/data.
+cmd_check() {
+  binaries
+  command -v python3 >/dev/null || die "check needs python3 (xcode-select --install)"
+  local dir port skills_dir file
+  port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+  dir="$(mktemp -d /tmp/aurora-check.XXXXXX)"
+  skills_dir="$dir/skills"; mkdir -p "$skills_dir"
+  for file in "$ROOT"/skills/*.json; do [[ $(basename "$file") == model.json ]] || ln -s "$file" "$skills_dir/"; done
+  cat > "$skills_dir/model.json" <<EOF
+{"description":"the fake model","instructions":"","syscalls":[{"syscall":"core.openaiApi","hidden":true,
+ "base_url":"http://127.0.0.1:$port/v1","allow_insecure_http":true,"api_key":{"secret":"LLM_KEY"},
+ "default_model":"deepseek-fake","provider":"deepseek","capabilities":[{"operation":"chat"}]}]}
+EOF
+  # Started from a subshell, so it is not this shell's job: stopping it
+  # prints no notice.
+  (python3 -I "$ROOT/dev/fake-model.py" "$port" >"$dir/model.log" 2>&1 & echo $! > "$dir/model.pid")
+  CHECK_MODEL="$(cat "$dir/model.pid")" CHECK_DIR="$dir"
+  trap check_cleanup EXIT
+  say "starting a throwaway aurora-dist with the fake model"
+  export AURORA_SECRET_LLM_KEY=check
+  mkdir -p "$dir/docs"
+  start_dist "$dir/data" "$skills_dir" "$dir/dist.log" "$dir/dist.pid" -docs "$dir/docs"
+  SOCK="$dir/data/aurora.sock"
+  local session proc snap status
+  session="$(api POST /v1/sessions '{}' | json 'd["session"]["id"]')"
+  proc="$(api POST "/v1/sessions/$session/processes" '{"input":"Say hello.","skills":["model"]}' | json 'd["id"]')"
+  for _ in $(seq 1 60); do
+    snap="$(api GET "/v1/processes/$proc")"
+    status="$(json 'd["status"]' <<<"$snap")"
+    case "$status" in
+      completed) say "ok: the agent answered, and $(api GET /v1/skills | json 'len(d)') skills compile"; return 0 ;;
+      failed|stopped|interrupted|broken) die "the run $status: $(json 'd.get("error","")' <<<"$snap")" ;;
+    esac
+    sleep 0.5
+  done
+  die "the run did not finish; see $dir/dist.log"
+}
+
+# cmd_rebuild builds this machine's binaries and the agent from the sources,
+# then records what they were built from (BUILD.json) and their checksums
+# (SHA256SUMS). Each Go module is built at its own go.mod pins (GOWORK=off),
+# as a release is; --workspace builds the sources' go.work instead.
+cmd_rebuild() {
+  local src="$(dirname "$ROOT")" workspace=0 repo
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --src) src="${2:?--src needs a directory}"; shift 2 ;;
+      --workspace) workspace=1; shift ;;
+      *) die "rebuild takes --src DIR and --workspace" ;;
+    esac
+  done
+  src="$(cd "$src" && pwd)"
+  for repo in "${SOURCES[@]}"; do [[ -d "$src/$repo" ]] || die "no $repo in $src: clone the sources next to this repository, or pass --src"; done
+  export PATH="/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:$HOME/.cargo/bin:$HOME/go/bin:$PATH"
+  command -v go >/dev/null || die "rebuild needs Go"
+  command -v cargo >/dev/null || die "rebuild needs Rust (rustup, with the wasm32-wasip1 target)"
+  export GOPRIVATE="${GOPRIVATE:-github.com/aurora-capcompute/*}" CGO_ENABLED=1
+  [[ $workspace == 1 ]] && export GOWORK="$src/go.work" || export GOWORK=off
+
+  say "building the agent (aurora-brains → wasm)"
+  # Rust keeps source paths for its panic messages: map the builder's home
+  # and sources to neutral ones, so a released wasm names no one's machine.
+  (cd "$src/aurora-brains" &&
+   RUSTFLAGS="--remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$src=/src --remap-path-prefix=$HOME=/home" \
+   sh programs/agent/build.sh >/dev/null)
+  mkdir -p "$PROGRAMS" "$BIN" "$LOCAL"
+  cp "$src/aurora-brains/programs/agent/dist/agent.wasm" "$src/aurora-brains/programs/agent/dist/agent.json" "$PROGRAMS/"
+
+  say "building aurora-dist and aurora-debug-ui for $(platform)"
+  (cd "$src/aurora-dist" && go build -trimpath -ldflags "-s -w" -o "$BIN/aurora-dist" ./cmd/aurora-dist)
+  (cd "$src/aurora-debug-ui" && go build -trimpath -ldflags "-s -w" -o "$BIN/aurora-debug-ui" .)
+
+  local sources=() repo_dir
+  for repo in "${SOURCES[@]}"; do
+    repo_dir="$src/$repo"
+    sources+=("$repo" "$(git -C "$repo_dir" rev-parse HEAD)" "$([[ -n "$(git -C "$repo_dir" status --porcelain)" ]] && echo dirty || echo clean)")
+  done
+  (cd "$src/aurora-dist" && go list -m -f '{{.Path}} {{.Version}}' github.com/aurora-capcompute/aurora-capcompute github.com/aurora-capcompute/capcompute) > "$LOCAL/pins" 2>/dev/null || :
+  python3 - "$ROOT/BUILD.json" "$(cat "$ROOT/VERSION")" "$(platform)" "$workspace" "$(go env GOVERSION)" "$(rustc --version | cut -d' ' -f2)" "$LOCAL/pins" "${sources[@]}" <<'PY'
+import datetime, json, sys
+out, version, platform, workspace, go, rust, pins, *repos = sys.argv[1:]
+sources = {repos[i]: {"commit": repos[i + 1], "uncommitted_changes": repos[i + 2] == "dirty"} for i in range(0, len(repos), 3)}
+pinned = dict(line.split() for line in open(pins) if line.strip())
+json.dump({"version": version, "platform": platform,
+           "built": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+           "workspace": workspace == "1", "go": go, "rust": rust,
+           "sources": sources, "aurora_dist_pins": pinned}, open(out, "w"), indent=2)
+open(out, "a").write("\n")
+PY
+  (cd "$ROOT" && shasum -a 256 bin/*/* programs/* > SHA256SUMS)
+  say "built $(platform): $(du -sh "$BIN" | cut -f1) of binaries; BUILD.json and SHA256SUMS updated"
+}
+
+while [[ $# -gt 0 && $1 == --* ]]; do
+  case "$1" in
+    --env) ENV_FILE="$(cd "$(dirname "${2:?--env needs a file}")" && pwd)/$(basename "$2")"; shift 2 ;;
+    *) break ;;
+  esac
+done
+
+case "${1:-up}" in
+  up)      cmd_up ;;
+  down)    cmd_down ;;
+  restart) cmd_down; cmd_up ;;
+  status)  cmd_status ;;
+  logs)    tail -n 50 -f "$LOCAL/logs/${2:-dist}.log" ;;
+  ask)     shift; cmd_ask "$@" ;;
+  skills)  cmd_skills ;;
+  tasks)   cmd_tasks ;;
+  api)     shift; api "$@"; echo ;;
+  check)   cmd_check ;;
+  rebuild) shift; cmd_rebuild "$@" ;;
+  reset)   cmd_down; read -r -p "delete every local session in $DATA? [y/N] " a; [[ $a == y ]] && rm -rf "$DATA" && say "data deleted" ;;
+  *)       sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
