@@ -163,7 +163,7 @@ cmd_status() {
     echo "waiting approvals: $(api GET /v1/tasks | json 'len(d)')"
   fi
   local name
-  for name in "${MCP_SERVERS[@]}"; do mcp_installed "$name" && echo "mcp $(mcp_list | grep "^$name ")"; done
+  for name in $(mcp_servers); do mcp_installed "$name" && echo "mcp $(mcp_list | grep "^$name ")"; done
   return 0
 }
 
