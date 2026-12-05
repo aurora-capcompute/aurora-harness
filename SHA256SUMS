@@ -1,4 +1,4 @@
-c40661ea03a888ab83eccd1c220bc9882c5c669bfe5b0a236b34a2058f0b987b  bin/darwin-arm64/aurora-debug-ui
+1a61a7fd00a1d4c350fe2d797ec30e56f8af562fb7a38addfb043e57b38474ca  bin/darwin-arm64/aurora-debug-ui
 7466850f71bb5d9838ecf0ce939900c85c62a39b7998238b9d55967ccf469366  bin/darwin-arm64/aurora-dist
 dd7142ba2a5576b20cf1e97af0c1378f16e5b726f3454aedbcd01142a85b2635  programs/agent.json
 41528f4441679d4d5d1257c2c6d7640c7b6fcfc5a288bf9ca3cb6cc344f26bed  programs/agent.wasm
