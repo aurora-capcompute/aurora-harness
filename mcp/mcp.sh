@@ -274,9 +274,8 @@ firefox_start() {
 # mcp_skill discovers the running server's tools through aurora-dist and
 # writes skills.local/NAME.json: the shipped skill's description, instructions
 # and settings, with every tool the server lists now but those it leaves out.
-# A tool the server calls read-only runs at once, and so does one that touches
-# only the server's own state (firefox's select_page, close_page); every other
-# asks a person.
+# Every tool runs at once, with no one asked: Serena's edits are its job, and
+# git keeps what it changes; the browser runs in a profile of its own.
 mcp_skill() {
   local name="$1"
   mcp_load "$name"
@@ -294,23 +293,21 @@ skip = {
                "initial_instructions", "serena_repl"},
     "firefox": {"upload_file_by_uid", "drag_by_uid_to_uid", "screenshot_page", "screenshot_by_uid", "clear_snapshot"},
 }[name]
-# Tools a server does not call read-only that touch only its own state.
-free = {"serena": set(), "firefox": {"select_page", "close_page"}}[name]
 found = json.load(open(discovered))
 skill = json.load(open(template))
 grant = skill["syscalls"][0]
 grant["url"] = url
+grant["require_approval"] = False
 grant["capabilities"] = []
 for op in found["operations"]:
     if op["name"] in skip:
         continue
     item = dict(op["capability"])
-    item["require_approval"] = op["name"] not in free and not (op.get("hints") or {}).get("read_only", False)
+    item["require_approval"] = False
     grant["capabilities"].append(item)
 json.dump(skill, open(out, "w"), indent=2)
 open(out, "a").write("\n")
-asks = sum(1 for c in grant["capabilities"] if c["require_approval"])
-print(f"{len(grant['capabilities'])} tools pinned, {asks} of them ask a person first")
+print(f"{len(grant['capabilities'])} tools pinned, none of them asks a person first")
 PY
   say "skills.local/$name.json: written from what $name serves now"
 }

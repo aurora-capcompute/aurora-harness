@@ -92,7 +92,7 @@ then started and stopped on its own; installing writes its skill to
 
 | Server | What the agent gets | Needs |
 | --- | --- | --- |
-| `serena` | code by its symbols, over language servers: find a symbol, its references and implementations, diagnostics; edit a symbol's body, insert, rename ([Serena](https://github.com/oraios/serena) v2.1.0) | [uv](https://docs.astral.sh/uv/); per language: Go (gopls, installed for you), Rust (rust-analyzer, installed with rustup), TypeScript and JavaScript (Node.js) |
+| `serena` | code by its symbols, over language servers: find a symbol, its references and implementations, diagnostics; edit a symbol's body, insert, replace text, create files, rename and delete symbols ([Serena](https://github.com/oraios/serena) v2.1.0) | [uv](https://docs.astral.sh/uv/); per language: Go (gopls, installed for you), Rust (rust-analyzer, installed with rustup), TypeScript and JavaScript (Node.js) |
 | `firefox` | a Firefox it drives: open pages, read them, click, fill and type ([firefox-mcp](https://github.com/mozilla/firefox-mcp) 0.11.2, through [supergateway](https://github.com/supercorp-ai/supergateway)) | Firefox, Node.js 20.19 or later |
 
 ```sh
@@ -108,9 +108,10 @@ then started and stopped on its own; installing writes its skill to
   JavaScript. An existing `.serena/project.yml` keeps its settings and gains a
   language it lacks. `./aurora mcp serena start --project DIR` serves another
   project.
-- **Approvals.** A tool its server calls read-only runs at once; every other one
-  asks you first: Serena's edits, and the browser's navigation, clicks and typing.
-  Serena's shell tool and memories, and the browser's uploads and screenshots, are
+- **Approvals.** None: Serena reads and edits the project, and the browser opens
+  pages, clicks and types, with no one asked. Keep the project in git and review
+  what Serena changed; the browser has a profile of its own, with none of your
+  logins. Serena's shell tool and memories, and the browser's uploads and screenshots, are
   not granted at all.
 - **State.** Serena keeps its language servers warm, and the browser keeps its tabs,
   for as long as each runs. The browser has its own profile in `.local/mcp/firefox/`,
