@@ -64,7 +64,7 @@ how to use them. Every process gets every skill unless it names some.
 
 | Skill | Grants |
 | --- | --- |
-| `model` | the model: DeepSeek's `deepseek-flash` (hidden from the agent's tools) |
+| `model` | the model: DeepSeek's `deepseek-flash` (hidden from the agent's tools), with strict tool calls, so the model's arguments always fit each tool's schema (DeepSeek serves them at its beta endpoint) |
 | `web` | `GET` on any public web page or API |
 | `memory` | the session's scratch memory, where large results are saved |
 | `docs` | the Markdown documents in `docs/`, and saving a lesson there (a person approves each) |
@@ -79,7 +79,8 @@ the server's drivers serve, and checks it as you write.
 
 **Another model:** copy `skills/model.json` to `skills.local/model.json` and
 change `base_url`, `default_model` and `provider` (`deepseek`, `qwen-cloud` or
-`openai-compatible`); the key stays `AURORA_SECRET_LLM_KEY`.
+`openai-compatible`); the key stays `AURORA_SECRET_LLM_KEY`. Leave out
+`strict_tools` unless the model's provider supports strict function calling.
 
 **Documents:** Markdown files in `docs/` are what the `docs` skill searches.
 Lessons the agent saves (with your approval) go to `docs/lessons/`.

@@ -5,7 +5,8 @@
     {
       "syscall": "core.openaiApi",
       "hidden": true,
-      "base_url": "https://api.deepseek.com",
+      "base_url": "https://api.deepseek.com/beta",
+      "strict_tools": true,
       "api_key": {"secret": "LLM_KEY"},
       "default_model": "deepseek-flash",
       "provider": "deepseek",
