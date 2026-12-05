@@ -1,0 +1,942 @@
+{
+  "description": "Read and edit code by its symbols, through Serena and language servers",
+  "instructions": "Serena serves one project: paths are relative to it. Before changing code, read the project's guide for agents (AGENTS.md or CLAUDE.md) and the README of what you change, if there are any. Work by symbols: get_symbols_overview of a file, then find_symbol for what you need (with its body only when you need it), then find_referencing_symbols before you change a symbol. Use search_for_pattern for text that is not a symbol, and read_file only for what symbols do not cover. Edit with replace_symbol_body, insert_after_symbol and insert_before_symbol; use replace_content for a few lines and rename_symbol to rename across files. Every edit asks a person first, so keep each one small and focused. After an edit, call get_diagnostics_for_file on the file and fix what it reports. You cannot run commands or tests: end with the exact commands a person should run to check the change. Fold your context after each finished part: a change across files takes many turns.",
+  "syscalls": [
+    {
+      "syscall": "mcp.serena",
+      "url": "__URL__",
+      "timeout_ms": 300000,
+      "max_response_bytes": 1048576,
+      "keep_alive_ms": 1800000,
+      "require_approval": true,
+      "capabilities": [
+        {
+          "operation": "create_text_file",
+          "tool": "create_text_file",
+          "description": "Write a new file or overwrite an existing file with the given content. Returns a message indicating success or failure.",
+          "input_schema": {
+            "properties": {
+              "content": {
+                "description": "The (appropriately encoded) content to write to the file.",
+                "title": "Content",
+                "type": "string"
+              },
+              "relative_path": {
+                "description": "The relative path to the file to create.",
+                "title": "Relative Path",
+                "type": "string"
+              }
+            },
+            "required": [
+              "relative_path",
+              "content"
+            ],
+            "title": "applyArguments",
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "readOnlyHint": false,
+            "title": "Create Text File"
+          },
+          "require_approval": true
+        },
+        {
+          "operation": "replace_content",
+          "tool": "replace_content",
+          "description": "Replaces one or more occurrences of a given pattern in a file with new content.\n\nVERY IMPORTANT: The \"regex\" mode allows very large sections of code to be replaced WITHOUT\nquoting them fully: use a needle of the form \"beginning.*?end-of-text-to-be-replaced\" with\nwildcards instead of pasting the exact original text \u2014 shorter, cheaper, and you cannot make\nmistakes, because an ambiguous match returns an error you can refine, so wildcards are safe.\nPrefer regex mode with suitable wildcards for long multi-line replacements; use the\nsymbol-level editors when replacing a whole method/class.",
+          "input_schema": {
+            "properties": {
+              "allow_multiple_occurrences": {
+                "default": false,
+                "description": "Whether to allow matching and replacing multiple occurrences.\nIf false and multiple occurrences are found, an error will be returned.",
+                "title": "Allow Multiple Occurrences",
+                "type": "boolean"
+              },
+              "mode": {
+                "description": "Either \"literal\" or \"regex\", specifying how the `needle` parameter is to be interpreted.",
+                "enum": [
+                  "literal",
+                  "regex"
+                ],
+                "title": "Mode",
+                "type": "string"
+              },
+              "needle": {
+                "description": "The string or regex pattern to search for.\nIf `mode` is \"literal\", this string will be matched exactly.\nIf `mode` is \"regex\", this string will be treated as a regular expression (syntax of Python's `re` module,\nwith flags DOTALL and MULTILINE enabled).",
+                "title": "Needle",
+                "type": "string"
+              },
+              "relative_path": {
+                "description": "The relative path to the file.",
+                "title": "Relative Path",
+                "type": "string"
+              },
+              "repl": {
+                "description": "The replacement string (verbatim).\nIf mode is \"regex\", the string can contain backreferences to matched groups in the needle regex,\nspecified using the syntax $!1, $!2, etc. for groups 1, 2, etc.",
+                "title": "Repl",
+                "type": "string"
+              }
+            },
+            "required": [
+              "relative_path",
+              "needle",
+              "repl",
+              "mode"
+            ],
+            "title": "applyArguments",
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "readOnlyHint": false,
+            "title": "Replace Content"
+          },
+          "require_approval": true
+        },
+        {
+          "operation": "replace_in_files",
+          "tool": "replace_in_files",
+          "description": "Replaces occurrences of a pattern across multiple files in ONE call.\n\nThis is the preferred tool for repeated small edits (renames, import swaps, annotation changes,\npath prefixes) spanning several files or many places in one file: one call with a SHORT pattern\nreplaces many single-file replacements with long disambiguating needles.\n\nRecommended protocol whenever there is ANY risk of unintended replacements:\n1. Call with dry_run=True: every prospective change is returned as a minimal line diff with an\n   occurrence id; nothing is modified.\n2. Call again with dry_run=False, passing the ids you want in occurrence_ids (omit it to apply\n   all). You pick the desired replacements from the list - no counting, no needle-crafting.\n\nFor clearly unambiguous bulk replacements you may skip the dry run; pass expected_count as a\nguard. If the actual number of matches differs, NOTHING is changed and the diff list is\nreturned, so a failed guard costs one call and gives you the dry-run output to select from. Returns in a dry run, the prospective changes; otherwise a summary of the applied replacements.",
+          "input_schema": {
+            "properties": {
+              "dry_run": {
+                "default": false,
+                "description": "If True, do not modify anything; return the prospective changes as a list of\ndiffs with occurrence ids.",
+                "title": "Dry Run",
+                "type": "boolean"
+              },
+              "expected_count": {
+                "default": -1,
+                "description": "Optional guard for calls without occurrence_ids: the number of\noccurrences you expect to be replaced. If the actual count differs, nothing is changed and\nthe list of prospective changes is returned. -1 disables the guard.",
+                "title": "Expected Count",
+                "type": "integer"
+              },
+              "max_answer_chars": {
+                "default": -1,
+                "description": "If the output exceeds this many characters, a shortened version is\nreturned. -1 uses the configured default.",
+                "title": "Max Answer Chars",
+                "type": "integer"
+              },
+              "mode": {
+                "description": "Either \"literal\" or \"regex\", specifying how `needle` is to be interpreted.",
+                "enum": [
+                  "literal",
+                  "regex"
+                ],
+                "title": "Mode",
+                "type": "string"
+              },
+              "needle": {
+                "description": "The string (mode \"literal\") or regular expression (mode \"regex\"; Python `re`\nsyntax with DOTALL and MULTILINE) to search for.",
+                "title": "Needle",
+                "type": "string"
+              },
+              "occurrence_ids": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional list of occurrence ids (obtained from a dry run) to which the\nreplacement is restricted; if any id is unknown or stale, NOTHING is changed. If omitted,\nall occurrences are replaced.",
+                "title": "Occurrence Ids"
+              },
+              "paths_exclude_glob": {
+                "default": "",
+                "description": "Optional glob of files to exclude; takes precedence over the include glob.",
+                "title": "Paths Exclude Glob",
+                "type": "string"
+              },
+              "paths_include_glob": {
+                "default": "",
+                "description": "Optional glob (relative to the project root, e.g. \"src/**/*.java\")\nrestricting which files are considered.",
+                "title": "Paths Include Glob",
+                "type": "string"
+              },
+              "relative_path": {
+                "default": "",
+                "description": "Only consider this file or directory (default: the whole project).",
+                "title": "Relative Path",
+                "type": "string"
+              },
+              "repl": {
+                "description": "The replacement string. In regex mode, backreferences to matched groups can be\nspecified as $!1, $!2, etc.",
+                "title": "Repl",
+                "type": "string"
+              }
+            },
+            "required": [
+              "needle",
+              "repl",
+              "mode"
+            ],
+            "title": "applyArguments",
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "readOnlyHint": false,
+            "title": "Replace In Files"
+          },
+          "require_approval": true
+        },
+        {
+          "operation": "replace_symbol_body",
+          "tool": "replace_symbol_body",
+          "description": "Replaces the body of the given symbol.\n\nIMPORTANT: Only replace symbol bodies if you have previously made a retrieval with include_body=True and thus know what\nconstitutes the body!.",
+          "input_schema": {
+            "properties": {
+              "body": {
+                "description": "The new symbol body. The symbol body is the definition of a symbol\nin the programming language, including e.g. the signature line for functions.\nDepending on the language, it may or may not include a preceding docstring or other preceding annotations.",
+                "title": "Body",
+                "type": "string"
+              },
+              "name_path": {
+                "description": "Name path of the symbol whose body to replace.",
+                "title": "Name Path",
+                "type": "string"
+              },
+              "relative_path": {
+                "description": "The relative path to the file containing the symbol.",
+                "title": "Relative Path",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name_path",
+              "relative_path",
+              "body"
+            ],
+            "title": "applyArguments",
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "readOnlyHint": false,
+            "title": "Replace Symbol Body"
+          },
+          "require_approval": true
+        },
+        {
+          "operation": "insert_after_symbol",
+          "tool": "insert_after_symbol",
+          "description": "Use this to insert code after a class/method/function definition.\nDon't use to insert after assignments (constants, fields).",
+          "input_schema": {
+            "properties": {
+              "body": {
+                "description": "The body/content to be inserted. The inserted code shall begin with the next line after\nthe symbol.",
+                "title": "Body",
+                "type": "string"
+              },
+              "name_path": {
+                "description": "Name path of the symbol after which to insert content.",
+                "title": "Name Path",
+                "type": "string"
+              },
+              "relative_path": {
+                "description": "The relative path to the file containing the symbol.",
+                "title": "Relative Path",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name_path",
+              "relative_path",
+              "body"
+            ],
+            "title": "applyArguments",
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "readOnlyHint": false,
+            "title": "Insert After Symbol"
+          },
+          "require_approval": true
+        },
+        {
+          "operation": "insert_before_symbol",
+          "tool": "insert_before_symbol",
+          "description": "Inserts the given content before the beginning of the definition of the given symbol (via the symbol's location).\nA typical use case is to insert a new class, function, method, field or variable assignment; or\na new import statement before the first symbol in the file.",
+          "input_schema": {
+            "properties": {
+              "body": {
+                "description": "The body/content to be inserted before the line in which the referenced symbol is defined.",
+                "title": "Body",
+                "type": "string"
+              },
+              "name_path": {
+                "description": "Name path of the symbol before which to insert content.",
+                "title": "Name Path",
+                "type": "string"
+              },
+              "relative_path": {
+                "description": "The relative path to the file containing the symbol.",
+                "title": "Relative Path",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name_path",
+              "relative_path",
+              "body"
+            ],
+            "title": "applyArguments",
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "readOnlyHint": false,
+            "title": "Insert Before Symbol"
+          },
+          "require_approval": true
+        },
+        {
+          "operation": "read_file",
+          "tool": "read_file",
+          "description": "Reads the given file or a chunk of it. Returns the full text of the file at the given relative path.",
+          "input_schema": {
+            "properties": {
+              "end_line": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The 0-based index of the last line to be retrieved (inclusive). If None, read until the end of the file.",
+                "title": "End Line"
+              },
+              "max_answer_chars": {
+                "default": -1,
+                "description": "If the file (chunk) is longer than this number of characters,\nno content will be returned. Don't adjust unless there is really no other way to get the content\nrequired for the task.",
+                "title": "Max Answer Chars",
+                "type": "integer"
+              },
+              "relative_path": {
+                "description": "The relative path to the file to read.",
+                "title": "Relative Path",
+                "type": "string"
+              },
+              "start_line": {
+                "default": 0,
+                "description": "The 0-based index of the first line to be retrieved, negative values count from the end of the file.",
+                "title": "Start Line",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "relative_path"
+            ],
+            "title": "applyArguments",
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "readOnlyHint": true,
+            "title": "Read File"
+          },
+          "require_approval": false
+        },
+        {
+          "operation": "list_dir",
+          "tool": "list_dir",
+          "description": "Lists files and directories in the given directory (optionally with recursion). Returns a JSON object with the names of directories and files within the given directory.",
+          "input_schema": {
+            "properties": {
+              "max_answer_chars": {
+                "default": -1,
+                "description": "If the output is longer than this number of characters,\nno content will be returned. -1 means the default value from the config will be used.\nDon't adjust unless there is really no other way to get the content required for the task.",
+                "title": "Max Answer Chars",
+                "type": "integer"
+              },
+              "recursive": {
+                "description": "Whether to scan subdirectories recursively.",
+                "title": "Recursive",
+                "type": "boolean"
+              },
+              "relative_path": {
+                "description": "The relative path to the directory to list; pass \".\" to scan the project root.",
+                "title": "Relative Path",
+                "type": "string"
+              },
+              "skip_ignored_files": {
+                "default": false,
+                "description": "Whether to skip files and directories that are ignored.",
+                "title": "Skip Ignored Files",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "relative_path",
+              "recursive"
+            ],
+            "title": "applyArguments",
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "readOnlyHint": true,
+            "title": "List Dir"
+          },
+          "require_approval": false
+        },
+        {
+          "operation": "find_file",
+          "tool": "find_file",
+          "description": "Finds files matching the given file mask within the given relative path. Returns a JSON object with the list of matching files.",
+          "input_schema": {
+            "properties": {
+              "file_mask": {
+                "description": "The filename or file mask (using the wildcards * or ?) to search for.",
+                "title": "File Mask",
+                "type": "string"
+              },
+              "relative_path": {
+                "description": "The relative path to the directory to search in; pass \".\" to scan the project root.",
+                "title": "Relative Path",
+                "type": "string"
+              },
+              "skip_ignored_files": {
+                "default": false,
+                "description": "Whether to skip ignored files/directories.",
+                "title": "Skip Ignored Files",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "file_mask",
+              "relative_path"
+            ],
+            "title": "applyArguments",
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "readOnlyHint": true,
+            "title": "Find File"
+          },
+          "require_approval": false
+        },
+        {
+          "operation": "search_for_pattern",
+          "tool": "search_for_pattern",
+          "description": "Searches for a regex pattern across project files, returning whole matched lines (plus optional context).\nPrefer symbolic operations if you know which symbols you are looking for!. Returns A mapping from file paths to matched consecutive lines (0-based line numbers).",
+          "input_schema": {
+            "properties": {
+              "context_lines_after": {
+                "default": 0,
+                "description": "Number of context lines to include after each match.",
+                "title": "Context Lines After",
+                "type": "integer"
+              },
+              "context_lines_before": {
+                "default": 0,
+                "description": "Number of context lines to include before each match.",
+                "title": "Context Lines Before",
+                "type": "integer"
+              },
+              "max_answer_chars": {
+                "default": -1,
+                "description": "If the output exceeds this many characters, a progressively shortened summary is returned instead.\n``-1`` uses the configured default.",
+                "title": "Max Answer Chars",
+                "type": "integer"
+              },
+              "multiline": {
+                "default": true,
+                "description": "Whether to apply multi-line matching (default: True), enabling the flags re.DOTALL and re.MULTILINE.",
+                "title": "Multiline",
+                "type": "boolean"
+              },
+              "paths_exclude_glob": {
+                "default": "",
+                "description": "Optional glob to exclude files; takes precedence over `paths_include_glob`.",
+                "title": "Paths Exclude Glob",
+                "type": "string"
+              },
+              "paths_include_glob": {
+                "default": "",
+                "description": "Optional glob (relative to project root, e.g. ``\"src/**/*.ts\"``) restricting which files are searched.",
+                "title": "Paths Include Glob",
+                "type": "string"
+              },
+              "relative_path": {
+                "default": "",
+                "description": "Restricts the search to this file or subdirectory of the project root.",
+                "title": "Relative Path",
+                "type": "string"
+              },
+              "restrict_search_to_code_files": {
+                "default": false,
+                "description": "Whether to search only (non-ignored) files containing analyzable code symbols\n(useful when looking for class/method definitions); otherwise also search non-code files.",
+                "title": "Restrict Search To Code Files",
+                "type": "boolean"
+              },
+              "skip_ignored_files": {
+                "default": true,
+                "description": "Whether to skip ignored sub-paths (default: True).",
+                "title": "Skip Ignored Files",
+                "type": "boolean"
+              },
+              "substring_pattern": {
+                "description": "Regular expression to search for.",
+                "title": "Substring Pattern",
+                "type": "string"
+              }
+            },
+            "required": [
+              "substring_pattern"
+            ],
+            "title": "applyArguments",
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "readOnlyHint": true,
+            "title": "Search For Pattern"
+          },
+          "require_approval": false
+        },
+        {
+          "operation": "get_symbols_overview",
+          "tool": "get_symbols_overview",
+          "description": "Use this tool to get a high-level understanding of the code symbols in a file.\nThis should be the first tool to call when you want to understand a new file, unless you already know\nwhat you are looking for. Returns a JSON object containing symbols grouped by kind in a compact format.",
+          "input_schema": {
+            "properties": {
+              "depth": {
+                "default": -1,
+                "description": "Depth up to which descendants shall be retrieved.\nDefault (-1) results in a language specific choice: 1 for java and kotlin and 0 for other languages.",
+                "title": "Depth",
+                "type": "integer"
+              },
+              "max_answer_chars": {
+                "default": -1,
+                "description": "If the overview is longer than this number of characters,\nno content will be returned. -1 means the default value from the config will be used.\nDon't adjust unless there is really no other way to get the content required for the task.",
+                "title": "Max Answer Chars",
+                "type": "integer"
+              },
+              "relative_path": {
+                "description": "The relative path to the file to get the overview of.",
+                "title": "Relative Path",
+                "type": "string"
+              }
+            },
+            "required": [
+              "relative_path"
+            ],
+            "title": "applyArguments",
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "readOnlyHint": true,
+            "title": "Get Symbols Overview"
+          },
+          "require_approval": false
+        },
+        {
+          "operation": "find_symbol",
+          "tool": "find_symbol",
+          "description": "Finds symbols and code entities (classes, methods, etc.) based on the given name path pattern.\nThe returned symbol information can be used for edits or further queries.\nSpecify `depth > 0` to also retrieve children/descendants (e.g., methods of a class).\n\nA name path is a path in the symbol tree *within a source file*.\nFor example, the method `my_method` defined in class `MyClass` would have the name path `MyClass/my_method`.\nIf a symbol is overloaded (e.g., in Java), a 0-based index is appended (e.g. \"MyClass/my_method[0]\") to\nuniquely identify it.\n\nTo search for a symbol, you provide a name path pattern that is used to match against name paths.\nIt can be\n * a simple name (e.g. \"method\"), which will match any symbol with that name\n * a relative path like \"class/method\", which will match any symbol with that name path suffix\n * an absolute name path \"/class/method\" (absolute name path), which requires an exact match of the full name path within the source file.\nAppend an index `[i]` to match a specific overload only, e.g. \"MyClass/my_method[1]\". Returns symbols (with locations) matching the name.",
+          "input_schema": {
+            "properties": {
+              "depth": {
+                "default": 0,
+                "description": "Depth up to which descendants shall be retrieved (e.g. use 1 to also retrieve immediate children;\nfor the case where the symbol is a class, this will return its methods).\nIgnored if `include_body=True`. Default 0.",
+                "title": "Depth",
+                "type": "integer"
+              },
+              "exclude_kinds": {
+                "default": [],
+                "description": "(optional) list of LSP symbol kinds (integers) to exclude.",
+                "items": {
+                  "type": "integer"
+                },
+                "title": "Exclude Kinds",
+                "type": "array"
+              },
+              "include_body": {
+                "default": false,
+                "description": "If True, include the symbol's source code. Use judiciously.",
+                "title": "Include Body",
+                "type": "boolean"
+              },
+              "include_info": {
+                "default": false,
+                "description": "Whether to include additional info (hover-like, typically including docstring and signature),\nabout the symbol (ignored if include_body is True). Info is never included for child symbols.\nNote: Depending on the language, this can be slow (e.g., C/C++).",
+                "title": "Include Info",
+                "type": "boolean"
+              },
+              "include_kinds": {
+                "default": [],
+                "description": "(optional) limits results to the given LSP symbol kinds (integers).",
+                "items": {
+                  "type": "integer"
+                },
+                "title": "Include Kinds",
+                "type": "array"
+              },
+              "max_answer_chars": {
+                "default": -1,
+                "description": "Max result length; -1 for default.",
+                "title": "Max Answer Chars",
+                "type": "integer"
+              },
+              "max_matches": {
+                "default": -1,
+                "description": "Maximum number of permitted matches. If exceeded, a shortened result is returned\nwhich allows refining the search. -1 (default) means no limit. Set to 1 to search for a unique symbol.",
+                "title": "Max Matches",
+                "type": "integer"
+              },
+              "name_path_pattern": {
+                "description": "The name path matching pattern (see above).",
+                "title": "Name Path Pattern",
+                "type": "string"
+              },
+              "relative_path": {
+                "default": "",
+                "description": "(optional) restrict search to this file or directory. If None, searches entire codebase.\nIf a directory is passed, the search will be restricted to the files in that directory.\nIf a file is passed, the search will be restricted to that file.\nIf you have some knowledge about the codebase, you should use this parameter, as it will significantly\nspeed up the search as well as reduce the number of results.",
+                "title": "Relative Path",
+                "type": "string"
+              },
+              "substring_matching": {
+                "default": false,
+                "description": "If True, use substring matching for the last segment of `name_path_pattern`\n(i.e. the name of the symbol, e.g. \"foo\" in \"Class/foo\" or \"my_method\" in \"my_method\").",
+                "title": "Substring Matching",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name_path_pattern"
+            ],
+            "title": "applyArguments",
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "readOnlyHint": true,
+            "title": "Find Symbol"
+          },
+          "require_approval": false
+        },
+        {
+          "operation": "find_referencing_symbols",
+          "tool": "find_referencing_symbols",
+          "description": "Finds references to the symbol at the given `name_path`. The result will contain metadata about the referencing symbols\nas well as a short code snippet around the reference. Returns a list of JSON objects with the symbols referencing the requested symbol.",
+          "input_schema": {
+            "properties": {
+              "exclude_kinds": {
+                "default": [],
+                "description": "Optional list of LSP symbol kinds (integers) to exclude.",
+                "items": {
+                  "type": "integer"
+                },
+                "title": "Exclude Kinds",
+                "type": "array"
+              },
+              "include_kinds": {
+                "default": [],
+                "description": "(optional) limits results to the given LSP symbol kinds (integers).",
+                "items": {
+                  "type": "integer"
+                },
+                "title": "Include Kinds",
+                "type": "array"
+              },
+              "max_answer_chars": {
+                "default": -1,
+                "description": "Max result length; -1 for default.",
+                "title": "Max Answer Chars",
+                "type": "integer"
+              },
+              "name_path": {
+                "description": "Name path of the symbol.",
+                "title": "Name Path",
+                "type": "string"
+              },
+              "relative_path": {
+                "description": "The relative path to the file containing the symbol for which to find references.",
+                "title": "Relative Path",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name_path",
+              "relative_path"
+            ],
+            "title": "applyArguments",
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "readOnlyHint": true,
+            "title": "Find Referencing Symbols"
+          },
+          "require_approval": false
+        },
+        {
+          "operation": "find_implementations",
+          "tool": "find_implementations",
+          "description": "Finds implementations of the symbol at the given `name_path`. Returns a list of JSON objects with the symbols implementing the requested symbol.",
+          "input_schema": {
+            "properties": {
+              "exclude_kinds": {
+                "default": [],
+                "description": "(optional) list of LSP symbol kinds (integers) to exclude.",
+                "items": {
+                  "type": "integer"
+                },
+                "title": "Exclude Kinds",
+                "type": "array"
+              },
+              "include_info": {
+                "default": false,
+                "description": "Whether to include additional info (hover-like, typically including docstring and signature),\nabout the implementing symbols.",
+                "title": "Include Info",
+                "type": "boolean"
+              },
+              "include_kinds": {
+                "default": [],
+                "description": "(optional) limits results to the given LSP symbol kinds (integers).",
+                "items": {
+                  "type": "integer"
+                },
+                "title": "Include Kinds",
+                "type": "array"
+              },
+              "max_answer_chars": {
+                "default": -1,
+                "description": "Max result length; -1 for default.",
+                "title": "Max Answer Chars",
+                "type": "integer"
+              },
+              "name_path": {
+                "description": "The symbol's name path.",
+                "title": "Name Path",
+                "type": "string"
+              },
+              "relative_path": {
+                "description": "The relative path to the file containing the symbol for which to find implementations.\nNote that here you can't pass a directory but must pass a file.",
+                "title": "Relative Path",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name_path",
+              "relative_path"
+            ],
+            "title": "applyArguments",
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "readOnlyHint": true,
+            "title": "Find Implementations"
+          },
+          "require_approval": false
+        },
+        {
+          "operation": "find_declaration",
+          "tool": "find_declaration",
+          "description": "Finds the declaration of a symbol.",
+          "input_schema": {
+            "properties": {
+              "containing_symbol_name_path": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional name path of a containing symbol whose body shall be searched instead of the full file.",
+                "title": "Containing Symbol Name Path"
+              },
+              "include_body": {
+                "default": false,
+                "description": "Whether to include the symbol's body in the result. Default False.",
+                "title": "Include Body",
+                "type": "boolean"
+              },
+              "include_info": {
+                "default": false,
+                "description": "Whether to include additional info (hover-like). Default False.",
+                "title": "Include Info",
+                "type": "boolean"
+              },
+              "regex": {
+                "description": "A regular expression with one group, where the group matches the symbol for which to perform the lookup.\nFor example, to find the declaration of the `process` method in a call like `obj.process()`,\npass an expression like \"obj\\.(process)\\(process_input_arg=37\\)\".\nPrefer regexes with sufficiently large context around the group to render the match unambiguous.\nUses Python syntax with MULTILINE and DOTALL flags enabled.",
+                "title": "Regex",
+                "type": "string"
+              },
+              "relative_path": {
+                "description": "The relative path to the source file containing the symbol for which to find the declaration.",
+                "title": "Relative Path",
+                "type": "string"
+              }
+            },
+            "required": [
+              "relative_path",
+              "regex"
+            ],
+            "title": "applyArguments",
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "readOnlyHint": true,
+            "title": "Find Declaration"
+          },
+          "require_approval": false
+        },
+        {
+          "operation": "get_diagnostics_for_file",
+          "tool": "get_diagnostics_for_file",
+          "description": "Gets diagnostics for a file. Diagnostics are grouped as `relative_path -> severity -> name_path -> diagnostics_results`.\nIf a diagnostic cannot be mapped to a symbol, it is grouped under the special name path `<file>`. Returns grouped diagnostics for the requested file.",
+          "input_schema": {
+            "properties": {
+              "end_line": {
+                "default": -1,
+                "description": "The last 0-based line to include. Defaults to -1, which means until the end of the file.",
+                "title": "End Line",
+                "type": "integer"
+              },
+              "max_answer_chars": {
+                "default": -1,
+                "description": "Max result length; -1 for default.",
+                "title": "Max Answer Chars",
+                "type": "integer"
+              },
+              "min_severity": {
+                "default": 4,
+                "description": "Minimum LSP severity to include, where 1=Error, 2=Warning, 3=Information, 4=Hint.\nDiagnostics with lower-or-equal numeric severity are returned.",
+                "title": "Min Severity",
+                "type": "integer"
+              },
+              "relative_path": {
+                "description": "The relative path to the file to inspect.",
+                "title": "Relative Path",
+                "type": "string"
+              },
+              "start_line": {
+                "default": 0,
+                "description": "The first 0-based line to include. Defaults to 0.",
+                "title": "Start Line",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "relative_path"
+            ],
+            "title": "applyArguments",
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "readOnlyHint": true,
+            "title": "Get Diagnostics For File"
+          },
+          "require_approval": false
+        },
+        {
+          "operation": "rename_symbol",
+          "tool": "rename_symbol",
+          "description": "Renames the symbol with the given `name_path` to `new_name` throughout the entire codebase.\nNote: for languages with method overloading, like Java, name_path may have to include a method's\nsignature to uniquely identify a method. Returns result summary indicating success or failure.",
+          "input_schema": {
+            "properties": {
+              "name_path": {
+                "description": "Name path of the symbol to rename.",
+                "title": "Name Path",
+                "type": "string"
+              },
+              "new_name": {
+                "description": "The new name for the symbol.",
+                "title": "New Name",
+                "type": "string"
+              },
+              "relative_path": {
+                "description": "The relative path to the file containing the symbol to rename.",
+                "title": "Relative Path",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name_path",
+              "relative_path",
+              "new_name"
+            ],
+            "title": "applyArguments",
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "readOnlyHint": false,
+            "title": "Rename Symbol"
+          },
+          "require_approval": true
+        },
+        {
+          "operation": "safe_delete_symbol",
+          "tool": "safe_delete_symbol",
+          "description": "Deletes the symbol if it is safe to do so (i.e., if there are no references to it)\nor returns a list of references to it.",
+          "input_schema": {
+            "properties": {
+              "name_path_pattern": {
+                "description": "Name path of the symbol to delete.",
+                "title": "Name Path Pattern",
+                "type": "string"
+              },
+              "relative_path": {
+                "description": "The relative path to the file containing the symbol to delete.",
+                "title": "Relative Path",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name_path_pattern",
+              "relative_path"
+            ],
+            "title": "applyArguments",
+            "type": "object"
+          },
+          "annotations": {
+            "destructiveHint": true,
+            "idempotentHint": false,
+            "readOnlyHint": false,
+            "title": "Safe Delete Symbol"
+          },
+          "require_approval": true
+        }
+      ]
+    }
+  ]
+}

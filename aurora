@@ -19,6 +19,8 @@
 #                                  build the binaries and the agent for this machine from the
 #                                  sources in DIR (default: the directory above this one)
 #   ./aurora reset                 stop, and delete every local session (.local/data)
+#   ./aurora mcp …                 optional MCP servers beside Aurora (serena: code by symbols;
+#                                  firefox: a browser): install, start, stop; ./aurora mcp help
 #
 # --env FILE (or AURORA_ENV_FILE) names the settings file; the default is .env here.
 set -euo pipefail
@@ -160,6 +162,9 @@ cmd_status() {
     echo "health: ok"
     echo "waiting approvals: $(api GET /v1/tasks | json 'len(d)')"
   fi
+  local name
+  for name in "${MCP_SERVERS[@]}"; do mcp_installed "$name" && echo "mcp $(mcp_list | grep "^$name ")"; done
+  return 0
 }
 
 cmd_ask() {
@@ -329,6 +334,8 @@ PY
   say "built $(platform): $(du -sh "$BIN" | cut -f1) of binaries; BUILD.json and SHA256SUMS updated"
 }
 
+. "$ROOT/mcp/mcp.sh"
+
 while [[ $# -gt 0 && $1 == --* ]]; do
   case "$1" in
     --env) ENV_FILE="$(cd "$(dirname "${2:?--env needs a file}")" && pwd)/$(basename "$2")"; shift 2 ;;
@@ -348,6 +355,7 @@ case "${1:-up}" in
   api)     shift; api "$@"; echo ;;
   check)   cmd_check ;;
   rebuild) shift; cmd_rebuild "$@" ;;
+  mcp)     shift; cmd_mcp "$@" ;;
   reset)   cmd_down; read -r -p "delete every local session in $DATA? [y/N] " a; [[ $a == y ]] && rm -rf "$DATA" && say "data deleted" ;;
-  *)       sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *)       sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

@@ -45,6 +45,7 @@ Then chat with the agent in the UI, or from the terminal:
 | `./aurora check` | a self-test with a fake model: needs no key, touches no data |
 | `./aurora rebuild [--src DIR] [--workspace]` | build the binaries from source, see [Building](#building) |
 | `./aurora reset` | stop, and delete every local session |
+| `./aurora mcp …` | optional MCP servers beside Aurora: see [MCP servers](#mcp-servers) |
 
 `--env FILE` before the command (or `AURORA_ENV_FILE`) uses another settings
 file: `./aurora --env ~/aurora.env up`.
@@ -82,6 +83,44 @@ change `base_url`, `default_model` and `provider` (`deepseek`, `qwen-cloud` or
 
 **Documents:** Markdown files in `docs/` are what the `docs` skill searches.
 Lessons the agent saves (with your approval) go to `docs/lessons/`.
+
+## MCP servers
+
+Two optional servers give the agent more to work with. Each is installed once,
+then started and stopped on its own; installing writes its skill to
+`skills.local/`, so restart Aurora (`./aurora restart`) to add it.
+
+| Server | What the agent gets | Needs |
+| --- | --- | --- |
+| `serena` | code by its symbols, over language servers: find a symbol, its references and implementations, diagnostics; edit a symbol's body, insert, rename ([Serena](https://github.com/oraios/serena) v2.1.0) | [uv](https://docs.astral.sh/uv/); per language: Go (gopls, installed for you), Rust (rust-analyzer, installed with rustup), TypeScript and JavaScript (Node.js) |
+| `firefox` | a Firefox it drives: open pages, read them, click, fill and type ([firefox-mcp](https://github.com/mozilla/firefox-mcp) 0.11.2, through [supergateway](https://github.com/supercorp-ai/supergateway)) | Firefox, Node.js 20.19 or later |
+
+```sh
+./aurora mcp serena install --project ~/code/myapp   # makes ~/code/myapp/.serena/project.yml if it has none
+./aurora mcp serena start
+./aurora mcp firefox install                          # --window to see the browser
+./aurora mcp firefox start
+./aurora restart                                      # adds their skills
+./aurora mcp                                          # what is installed, what runs, where
+```
+
+- **Languages.** `--languages go,rust,typescript` is the default; `typescript` covers
+  JavaScript. An existing `.serena/project.yml` keeps its settings and gains a
+  language it lacks. `./aurora mcp serena start --project DIR` serves another
+  project.
+- **Approvals.** A tool its server calls read-only runs at once; every other one
+  asks you first: Serena's edits, and the browser's navigation, clicks and typing.
+  Serena's shell tool and memories, and the browser's uploads and screenshots, are
+  not granted at all.
+- **State.** Serena keeps its language servers warm, and the browser keeps its tabs,
+  for as long as each runs. The browser has its own profile in `.local/mcp/firefox/`,
+  never yours.
+- **Other commands.** `./aurora mcp NAME stop | restart | status | logs`;
+  `./aurora mcp start | stop` for every installed server; `./aurora mcp NAME skill`
+  pins the running server's tools in its skill again (after an upgrade, with Aurora
+  up); `install --force` replaces a skill you edited with the shipped one, keeping
+  yours in `.local/mcp/NAME/`.
+- Both listen on `127.0.0.1` only (Serena on 9121, Firefox on 9122; `--port` at install).
 
 ## Safety
 
