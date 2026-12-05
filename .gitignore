@@ -1,6 +1,18 @@
-# Your settings and key, your own skills, and everything the server writes.
+# Your settings and keys: .env, and any other env file you point --env at here.
 .env
+.env.*
+!.env.example
+
+# Your own skills (they may name your machine's paths or your servers).
 skills.local/
+
+# Everything the server writes: sessions, logs, the audit key, browser profiles.
 .local/
+
+# Your documents and the lessons the agent saved.
 docs/*
 !docs/.gitkeep
+
+# Editor and OS clutter.
+.DS_Store
+*.swp

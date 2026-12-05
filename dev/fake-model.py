@@ -1,6 +1,6 @@
 """A fake OpenAI-compatible Chat Completions server, to run Aurora without a model.
 
-    python3 -I local-agent/dev/fake-model.py [port]      # default 18999
+    python3 -I dev/fake-model.py [port]      # default 18999
 
 It answers the agent deterministically from the last user message:
   - contains "tool":     reasoning + a core_internet GET of https://example.com/ and a
