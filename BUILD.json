@@ -1,7 +1,7 @@
 {
-  "version": "0.2.0",
+  "version": "0.2.1",
   "platform": "darwin-arm64",
-  "built": "2026-12-05T21:51:50Z",
+  "built": "2026-12-05T22:44:32Z",
   "workspace": false,
   "go": "go1.27.4",
   "rust": "1.100.0",
@@ -23,7 +23,7 @@
       "uncommitted_changes": false
     },
     "aurora-debug-ui": {
-      "commit": "52ac81ff409ad34f903a1d16c579fd9b0a748e9c",
+      "commit": "f3cf20bfdd8fb6e569567c6b143d705118e026d7",
       "uncommitted_changes": false
     }
   },
