@@ -323,7 +323,8 @@ cmd_rebuild() {
 import datetime, json, sys
 out, version, platform, workspace, go, rust, pins, *repos = sys.argv[1:]
 sources = {repos[i]: {"commit": repos[i + 1], "uncommitted_changes": repos[i + 2] == "dirty"} for i in range(0, len(repos), 3)}
-pinned = dict(line.split() for line in open(pins) if line.strip())
+# A module the workspace supplies has no version: it was built from the checkout.
+pinned = dict((line.split() + ["workspace"])[:2] for line in open(pins) if line.strip())
 json.dump({"version": version, "platform": platform,
            "built": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "workspace": workspace == "1", "go": go, "rust": rust,
