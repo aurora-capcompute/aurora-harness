@@ -73,9 +73,10 @@ how to use them. Every process gets every skill unless it names some.
 
 **Your own skills** go in `skills.local/` (or the directory `AURORA_SKILLS_EXTRA`
 names): each `<name>.json` there is added, and replaces a default of the same
-name, so `skills.local/model.json` changes the model. Skill edits reach the next
-process with no restart. The debug UI's **Skill builder** draws a skill from what
-the server's drivers serve, and checks it as you write.
+name, so `skills.local/model.json` changes the model. Aurora reads skills when
+it starts: restart it (`./aurora restart`) after an edit. The debug UI's **Skill
+builder** draws a skill from what the server's drivers serve, and checks it as
+you write.
 
 **Another model:** copy `skills/model.json` to `skills.local/model.json` and
 change `base_url`, `default_model` and `provider` (`deepseek`, `qwen-cloud` or
@@ -84,6 +85,20 @@ change `base_url`, `default_model` and `provider` (`deepseek`, `qwen-cloud` or
 
 **Documents:** Markdown files in `docs/` are what the `docs` skill searches.
 Lessons the agent saves (with your approval) go to `docs/lessons/`.
+
+**Restarts and worlds:** everything a run depends on (Aurora's binaries, the
+programs, the skills, the secrets by fingerprint) is its *world*. A restart
+that changes any of it is a new world: a run that had not finished goes on in
+it, from its first unfinished call, with the skills as they are now. A call
+that was sent but never answered may have run, so Aurora asks you before it
+runs again; the model's grant sets `rerun_unfinished`, so a cut-off model
+call simply runs again. The UI's **Worlds** page shows what each restart
+changed.
+
+**History and forks:** a session's page in the UI's Debug view draws all it
+did as one graph, every call a row and every rerun a branch. **Fork here** on
+any call runs it and everything after it again as a new branch; the earlier
+ones stay as they were.
 
 ## MCP servers
 
