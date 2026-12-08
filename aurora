@@ -3,11 +3,14 @@
 # default set of skills. Clone this repository, put the model's key in .env,
 # and run ./aurora up.
 #
-#   ./aurora [--env FILE] up       start aurora-dist and the debug UI, and open the UI
-#   ./aurora down                  stop both
-#   ./aurora restart               down, then up (picks up .env changes; skill edits need none)
+#   ./aurora [--env FILE] up [--gateway]
+#                                  start aurora-dist and the debug UI, and open the UI;
+#                                  --gateway also starts the gateway to other Aurora instances
+#   ./aurora down                  stop them
+#   ./aurora restart               down, then up as it was (picks up .env changes; skill
+#                                  edits need none)
 #   ./aurora status                what runs, health, waiting approvals
-#   ./aurora logs [dist|ui]        follow a log (default dist)
+#   ./aurora logs [dist|ui|gateway]   follow a log (default dist)
 #   ./aurora ask [-c] [-p PROGRAM] [-s SKILL,…] [-H] "…"
 #                                  run once: -c continues the last session, -s names the
 #                                  skills (default every one), -H reads no history
@@ -26,6 +29,19 @@
 #   ./aurora mcp …                 optional MCP servers beside Aurora (serena: code by symbols;
 #                                  firefox: a browser): install, start, stop; ./aurora mcp help
 #
+# With the gateway (aurora-gateway's docs/DESIGN.md):
+#   ./aurora peers                 this instance's ticket, and the peers with their grants
+#   ./aurora peers add TICKET|INVITE [--send] [--fetch] [--control]
+#                                  pair with a peer: the flags are what it may do here
+#   ./aurora peers grant NAME [--[no-]send] [--[no-]fetch] [--[no-]control]
+#   ./aurora peers rm NAME
+#   ./aurora invite [--send] [--fetch] [--control]
+#                                  a one-time code, good for 10 minutes, that pairs both sides
+#   ./aurora send SESSION PEER     send a session to a peer (by id or name)
+#   ./aurora fetch PEER [SESSION]  fetch a peer's session here; without one, list the peer's
+#   ./aurora --peer NAME COMMAND   run ask, tasks, skills, archive, unarchive or api on a peer
+#                                  that granted this instance control
+#
 # --env FILE (or AURORA_ENV_FILE) names the settings file; the default is .env here.
 set -euo pipefail
 
@@ -34,8 +50,11 @@ LOCAL="$ROOT/.local"
 RUN="$LOCAL/run"
 DATA="$LOCAL/data"
 SOCK="$DATA/aurora.sock"
+GW_STATE="$LOCAL/gateway"
+GW_SOCK="$GW_STATE/gateway.sock"
+PEER=""
 PROGRAMS="$ROOT/programs"
-SOURCES=(capcompute aurora-capcompute aurora-dist aurora-brains aurora-debug-ui)
+SOURCES=(capcompute aurora-capcompute aurora-dist aurora-brains aurora-debug-ui aurora-gateway)
 
 say()  { printf '\033[1;36m›\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; exit 1; }
@@ -93,12 +112,42 @@ pid_alive() { [[ -f "$RUN/$1.pid" ]] && kill -0 "$(cat "$RUN/$1.pid")" 2>/dev/nu
 
 healthy() { curl -sf --unix-socket "$1" http://aurora/healthz >/dev/null 2>&1; }
 
+# request calls an API on a Unix socket and prints the answer; it fails, with
+# the answer, on an error status.
+request() { # SOCKET METHOD PATH [JSON]
+  local args=(-sS --fail-with-body --unix-socket "$1" -X "$2" "http://aurora$3")
+  [[ $# -ge 4 ]] && args+=(-H 'Content-Type: application/json' --data "$4")
+  curl "${args[@]}" 2>/dev/null
+}
+
+# api_try calls the /v1 API: this Aurora's, or with --peer the peer's,
+# through the gateway. api does the same and stops on an error.
+api_try() { # METHOD PATH [JSON]
+  if [[ -n $PEER ]]; then request "$GW_SOCK" "$1" "/v1/gateway/peers/$PEER$2" "${@:3}"
+  else request "$SOCK" "$@"; fi
+}
 api() { # METHOD PATH [JSON]
-  local args=(-sS --fail-with-body --unix-socket "$SOCK" -X "$1" "http://aurora$2")
-  [[ $# -ge 3 ]] && args+=(-H 'Content-Type: application/json' --data "$3")
   local out
-  out="$(curl "${args[@]}" 2>/dev/null)" || die "$1 $2 failed: ${out:-aurora-dist unreachable}"
+  out="$(api_try "$@")" || die "$1 $2 failed: ${out:-$([[ -n $PEER ]] && echo "the gateway is unreachable: ./aurora up --gateway" || echo "aurora-dist unreachable")}"
   printf '%s\n' "$out"
+}
+
+# gw calls the gateway's own API (peers, invites, send, fetch).
+gw() { # METHOD PATH [JSON]
+  local out
+  out="$(request "$GW_SOCK" "$1" "/v1/gateway$2" "${@:3}")" ||
+    die "${out:-the gateway is not running: ./aurora up --gateway}"
+  printf '%s\n' "$out"
+}
+
+# ready checks that what a command talks to is up: aurora-dist, or the
+# gateway for --peer.
+ready() {
+  if [[ -n $PEER ]]; then
+    request "$GW_SOCK" GET /v1/gateway >/dev/null || die "the gateway is not running: ./aurora up --gateway"
+  else
+    healthy "$SOCK" || die "aurora is not running; ./aurora up"
+  fi
 }
 
 json() { python3 -c "import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1]))" "$1"; }
@@ -122,9 +171,17 @@ start_dist() { # DATA SKILLS LOG PIDFILE [extra flags…]
 }
 
 cmd_up() {
+  local gateway=0
+  case "${1:-}" in
+    "") ;;
+    --gateway) gateway=1 ;;
+    *) die "up takes --gateway or nothing" ;;
+  esac
   load_env
   pid_alive dist && die "already running; use ./aurora restart"
   binaries
+  [[ $gateway == 0 || -x "$BIN/aurora-gateway" ]] ||
+    die "no aurora-gateway in bin/$(platform): build it with ./aurora rebuild (needs the sources and Rust)"
   mkdir -p "$RUN" "$LOCAL/logs" "$DATA" "$ROOT/docs"
   # Fingerprints of injected credentials in the audit trail are keyed by this.
   [[ -f "$LOCAL/audit.key" ]] || (umask 077; openssl rand -hex 32 > "$LOCAL/audit.key")
@@ -134,9 +191,15 @@ cmd_up() {
   say "starting aurora-dist (socket $SOCK)"
   start_dist "$DATA" "$skills_dir" "$LOCAL/logs/dist.log" "$RUN/dist.pid" -docs "$ROOT/docs"
 
+  local ui_flags=()
+  if [[ $gateway == 1 ]]; then
+    start_gateway
+    ui_flags=(-gateway "unix://$GW_SOCK")
+  fi
+
   say "starting the debug UI on http://$AURORA_UI_ADDR"
   (cd "$LOCAL" || exit 1
-   nohup "$BIN/aurora-debug-ui" -dist "unix://$SOCK" -addr "$AURORA_UI_ADDR" >>"$LOCAL/logs/ui.log" 2>&1 &
+   nohup "$BIN/aurora-debug-ui" -dist "unix://$SOCK" -addr "$AURORA_UI_ADDR" ${ui_flags[@]+"${ui_flags[@]}"} >>"$LOCAL/logs/ui.log" 2>&1 &
    echo $! > "$RUN/ui.pid")
   sleep 0.5; pid_alive ui || { tail -20 "$LOCAL/logs/ui.log" >&2; die "the debug UI exited; log above"; }
 
@@ -144,9 +207,33 @@ cmd_up() {
   [[ "${AURORA_NO_OPEN:-}" == 1 ]] || open "http://$AURORA_UI_ADDR" 2>/dev/null || true
 }
 
+# start_gateway starts the gateway beside aurora-dist, and waits until its API
+# answers. It takes its name from aurora-dist, and keeps its key, peers and
+# log in .local/gateway.
+start_gateway() {
+  say "starting the gateway"
+  mkdir -p "$GW_STATE"
+  (cd "$LOCAL" || exit 1
+   nohup "$BIN/aurora-gateway" -dist "$SOCK" -state "$GW_STATE" >>"$LOCAL/logs/gateway.log" 2>&1 &
+   echo $! > "$RUN/gateway.pid")
+  for _ in $(seq 1 75); do
+    request "$GW_SOCK" GET /v1/gateway >/dev/null && return 0
+    pid_alive gateway || { tail -20 "$LOCAL/logs/gateway.log" >&2; die "the gateway exited; log above"; }
+    sleep 0.2
+  done
+  die "the gateway did not answer; see $LOCAL/logs/gateway.log"
+}
+
+cmd_restart() {
+  local gateway=""
+  pid_alive gateway && gateway=--gateway
+  cmd_down
+  cmd_up $gateway
+}
+
 cmd_down() {
   local name
-  for name in ui dist; do
+  for name in ui gateway dist; do
     if pid_alive "$name"; then
       kill "$(cat "$RUN/$name.pid")"
       for _ in $(seq 1 75); do pid_alive "$name" || break; sleep 0.2; done
@@ -159,9 +246,12 @@ cmd_down() {
 cmd_status() {
   local name
   echo "version: $(cat "$ROOT/VERSION") ($(platform))"
-  for name in dist ui; do
+  for name in dist ui gateway; do
     if pid_alive "$name"; then echo "$name: running (pid $(cat "$RUN/$name.pid"))"; else echo "$name: stopped"; fi
   done
+  if pid_alive gateway; then
+    request "$GW_SOCK" GET /v1/gateway | json '"gateway: %s, endpoint %s, %s" % (d["name"], d["endpoint_id"], "online" if d["online"] else "not online yet")' || true
+  fi
   if healthy "$SOCK"; then
     echo "health: ok"
     echo "waiting approvals: $(api GET /v1/tasks | json 'len(d)')"
@@ -183,7 +273,7 @@ cmd_ask() {
     esac
   done
   [[ $# -ge 1 ]] || die 'usage: ./aurora ask [-c] [-p PROGRAM] [-s SKILL,…] [-H] "your message"'
-  healthy "$SOCK" || die "aurora is not running; ./aurora up"
+  ready
   local input="$*" session
   if [[ $continue == 1 && -f "$RUN/last_session" ]]; then
     session="$(cat "$RUN/last_session")"
@@ -218,17 +308,19 @@ print(json.dumps(b))' "$input" "$program" "$skills" "$history")"
 }
 
 cmd_skills() {
-  api GET /v1/skills | python3 -c '
+  local out; out="$(api GET /v1/skills)" || exit 1
+  python3 -c '
 import json, sys
 for s in json.load(sys.stdin):
     line = s["name"] + ": " + (s.get("description") or "") + "  [" + (", ".join(s["grants"]) or "no grants") + "]"
     if s.get("error"):
         line += "  ✗ " + s["error"]
-    print(line)'
+    print(line)' <<<"$out"
 }
 
 cmd_tasks() {
-  api GET /v1/tasks | python3 -m json.tool
+  local out; out="$(api GET /v1/tasks)" || exit 1
+  python3 -m json.tool <<<"$out"
   echo "resolve: ./aurora api POST /v1/tasks/<id>/resolve '{\"resolution\":{\"decision\":\"approved\"}}'" >&2
 }
 
@@ -266,7 +358,7 @@ for s in json.load(sys.stdin):
   [[ -n $ids ]] || { say "nothing to archive"; return; }
   local id out
   for id in $ids; do
-    if out="$(curl -sS --fail-with-body --unix-socket "$SOCK" -X POST "http://aurora/v1/sessions/$id/archive" 2>/dev/null)"; then
+    if out="$(api_try POST "/v1/sessions/$id/archive")"; then
       printf '%s\n' "$out" | json '"archived %s: %.2f MB to %.2f MB" % (d.get("name") or d["id"], d["size"] / 1e6, d["archived_size"] / 1e6)'
     else
       say "$id stays: ${out:-aurora-dist unreachable}"
@@ -337,7 +429,8 @@ EOF
 # cmd_rebuild builds this machine's binaries and the agent from the sources,
 # then records what they were built from (BUILD.json) and their checksums
 # (SHA256SUMS). Each Go module is built at its own go.mod pins (GOWORK=off),
-# as a release is; --workspace builds the sources' go.work instead.
+# as a release is; --workspace builds the sources' go.work instead. The
+# gateway is Rust: cargo builds it beside the two Go binaries.
 cmd_rebuild() {
   local src="$(dirname "$ROOT")" workspace=0 repo
   while [[ $# -gt 0 ]]; do
@@ -368,10 +461,22 @@ cmd_rebuild() {
   (cd "$src/aurora-dist" && go build -trimpath -ldflags "-s -w" -o "$BIN/aurora-dist" ./cmd/aurora-dist)
   (cd "$src/aurora-debug-ui" && go build -trimpath -ldflags "-s -w" -o "$BIN/aurora-debug-ui" .)
 
-  local sources=() repo_dir
+  # The gateway is the one Rust binary (iroh): cargo builds it from its crate.
+  # Rust keeps source paths for its panic messages, so they are remapped as
+  # the agent's are, that a released binary names no one's machine.
+  say "building aurora-gateway (Rust)"
+  (cd "$src/aurora-gateway" &&
+   RUSTFLAGS="--remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$src=/src --remap-path-prefix=$HOME=/home" \
+   cargo build --release)
+  cp "$src/aurora-gateway/target/release/aurora-gateway" "$BIN/aurora-gateway"
+
+  local sources=() repo_dir commit state
   for repo in "${SOURCES[@]}"; do
     repo_dir="$src/$repo"
-    sources+=("$repo" "$(git -C "$repo_dir" rev-parse HEAD)" "$([[ -n "$(git -C "$repo_dir" status --porcelain)" ]] && echo dirty || echo clean)")
+    commit="$(git -C "$repo_dir" rev-parse HEAD 2>/dev/null)" ||
+      die "$repo has no commit: BUILD.json records what each binary was built from, so commit the sources first"
+    if [[ -n "$(git -C "$repo_dir" status --porcelain)" ]]; then state=dirty; else state=clean; fi
+    sources+=("$repo" "$commit" "$state")
   done
   (cd "$src/aurora-dist" && go list -m -f '{{.Path}} {{.Version}}' github.com/aurora-capcompute/aurora-capcompute github.com/aurora-capcompute/capcompute) > "$LOCAL/pins" 2>/dev/null || :
   python3 - "$ROOT/BUILD.json" "$(cat "$ROOT/VERSION")" "$(platform)" "$workspace" "$(go env GOVERSION)" "$(rustc --version | cut -d' ' -f2)" "$LOCAL/pins" "${sources[@]}" <<'PY'
@@ -390,19 +495,107 @@ PY
   say "built $(platform): $(du -sh "$BIN" | cut -f1) of binaries; BUILD.json and SHA256SUMS updated"
 }
 
+# ---- the gateway's commands -----------------------------------------------
+
+# grants_json turns --send, --fetch and --control (and with --no-, their
+# opposites) into the JSON of the grants they name.
+grants_json() {
+  python3 - "$@" <<'PY'
+import json, sys
+grants = {}
+for flag in sys.argv[1:]:
+    name = flag[5:] if flag.startswith("--no-") else flag[2:]
+    if not flag.startswith("--") or name not in ("send", "fetch", "control"):
+        sys.exit("unknown flag " + flag + ": the grants are --send, --fetch and --control")
+    grants[name] = not flag.startswith("--no-")
+print(json.dumps(grants))
+PY
+}
+
+cmd_peers() {
+  case "${1:-}" in
+    "")
+      gw GET "" | json '"this instance: %s\nticket: %s" % (d["name"], d["ticket"])'
+      gw GET /peers | python3 -c '
+import json, sys
+peers = json.load(sys.stdin)["peers"]
+yes = lambda g: ", ".join(k for k in ("send", "fetch", "control") if g.get(k)) or "nothing"
+for p in peers:
+    print("%-16s %-7s may here: %-22s gives here: %-22s last seen %s" % (p["name"], "online" if p["online"] else "", yes(p["grants"]), yes(p["grants_given"]), p.get("last_seen") or "never"))
+if not peers:
+    print("no peers yet: ./aurora invite, or ./aurora peers add TICKET")' ;;
+    add)
+      [[ $# -ge 2 ]] || die "usage: ./aurora peers add TICKET|INVITE [--send] [--fetch] [--control]"
+      local code="$2" grants body; shift 2
+      grants="$(grants_json "$@")" || exit 1
+      # An invite is a ticket, a slash and its secret.
+      body="$(python3 -c 'import json, sys; g = json.loads(sys.argv[2]); g["invite" if "/" in sys.argv[1] else "ticket"] = sys.argv[1]; print(json.dumps(g))' "$code" "$grants")"
+      gw POST /peers "$body" | json '"paired with %s (%s)" % (d["name"], d["endpoint_id"])' ;;
+    grant)
+      [[ $# -ge 3 ]] || die "usage: ./aurora peers grant NAME [--[no-]send] [--[no-]fetch] [--[no-]control]"
+      local name="$2" grants; shift 2
+      grants="$(grants_json "$@")" || exit 1
+      gw POST "/peers/$name" "$grants" | json '"%s may here: %s" % (d["name"], ", ".join(k for k, v in d["grants"].items() if v) or "nothing")' ;;
+    rm)
+      [[ $# -eq 2 ]] || die "usage: ./aurora peers rm NAME"
+      gw DELETE "/peers/$2" >/dev/null && say "removed $2" ;;
+    *) die "peers takes add, grant or rm" ;;
+  esac
+}
+
+cmd_invite() {
+  local grants code
+  grants="$(grants_json "$@")" || exit 1
+  code="$(gw POST /invites "$grants")"
+  json '"invite (good once, until %s):\n%s" % (d["expires"], d["code"])' <<<"$code"
+  if command -v qrencode >/dev/null; then json 'd["code"]' <<<"$code" | qrencode -t ANSIUTF8; fi
+  say "on the other instance: ./aurora peers add CODE [--send] [--fetch] [--control]"
+}
+
+cmd_send() {
+  [[ $# -eq 2 ]] || die "usage: ./aurora send SESSION PEER"
+  local id; id="$(session_ids "$1")" || exit 1
+  gw POST "/peers/$2/send" "{\"session\":\"$id\"}" | python3 -c '
+import json, sys
+d, peer = json.load(sys.stdin), sys.argv[1]
+print("%s %s session %s: %s" % (peer, "now holds" if d["new"] else "updated", d["session"], ", ".join(r["label"] for r in d["revisions"])))' "$2"
+}
+
+cmd_fetch() {
+  [[ $# -ge 1 ]] || die "usage: ./aurora fetch PEER [SESSION]"
+  local peer="$1" sessions id
+  sessions="$(gw GET "/peers/$peer/sessions")"
+  if [[ $# -eq 1 ]]; then
+    python3 -c '
+import json, sys
+for s in json.load(sys.stdin):
+    print("%s  %-20s %s" % (s["id"], s.get("name") or "", s.get("title") or ""))' <<<"$sessions"
+    return
+  fi
+  id="$(python3 -c '
+import json, sys
+found = [s["id"] for s in json.load(sys.stdin) if sys.argv[1] in (s["id"], s.get("name"))]
+print(found[0]) if found else sys.exit(sys.argv[2] + " has no session " + sys.argv[1])' "$2" "$peer" <<<"$sessions")" || exit 1
+  gw POST "/peers/$peer/fetch" "{\"session\":\"$id\"}" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+print("fetched session %s from %s: %s" % (d["session"], sys.argv[1], ", ".join(r["label"] for r in d["revisions"])))' "$peer"
+}
+
 . "$ROOT/mcp/mcp.sh"
 
 while [[ $# -gt 0 && $1 == --* ]]; do
   case "$1" in
     --env) ENV_FILE="$(cd "$(dirname "${2:?--env needs a file}")" && pwd)/$(basename "$2")"; shift 2 ;;
+    --peer) PEER="${2:?--peer needs a peer name}"; shift 2 ;;
     *) break ;;
   esac
 done
 
 case "${1:-up}" in
-  up)      cmd_up ;;
+  up)      shift; cmd_up "$@" ;;
   down)    cmd_down ;;
-  restart) cmd_down; cmd_up ;;
+  restart) cmd_restart ;;
   status)  cmd_status ;;
   logs)    tail -n 50 -f "$LOCAL/logs/${2:-dist}.log" ;;
   ask)     shift; cmd_ask "$@" ;;
@@ -414,6 +607,10 @@ case "${1:-up}" in
   check)   cmd_check ;;
   rebuild) shift; cmd_rebuild "$@" ;;
   mcp)     shift; cmd_mcp "$@" ;;
+  peers)   shift; cmd_peers "$@" ;;
+  invite)  shift; cmd_invite "$@" ;;
+  send)    shift; cmd_send "$@" ;;
+  fetch)   shift; cmd_fetch "$@" ;;
   reset)   cmd_down; read -r -p "delete every local session in $DATA? [y/N] " a; [[ $a == y ]] && rm -rf "$DATA" && say "data deleted" ;;
-  *)       sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *)       sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
