@@ -210,6 +210,11 @@ and `SHA256SUMS`, which `./aurora up` checks.
 `VERSION` names this release, `BUILD.json` what it was built from. A release is
 a `rebuild`, a check, a commit and a `vX.Y.Z` tag.
 
+From 0.5.0, sessions are files (`.local/data/sessions/`) in place of a SQLite
+database, and there is no migration: an `.local/data/aurora.db` an earlier
+release left is not read, and its sessions do not load. It is never deleted;
+keep 0.4.0 to read them.
+
 ## License
 
 Apache 2.0: see `LICENSE` and `NOTICE`.
