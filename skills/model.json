@@ -9,7 +9,7 @@
       "base_url": "https://api.deepseek.com/beta",
       "strict_tools": true,
       "api_key": {"secret": "LLM_KEY"},
-      "default_model": "deepseek-flash",
+      "default_model": "deepseek-v4-pro",
       "provider": "deepseek",
       "capabilities": [{"operation": "chat"}]
     }
