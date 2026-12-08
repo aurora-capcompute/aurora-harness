@@ -36,9 +36,9 @@ Then chat with the agent in the UI, or from the terminal:
 
 | Command | Does |
 | --- | --- |
-| `./aurora up` | start aurora-dist and the debug UI in the background, and open the UI |
-| `./aurora down`, `restart`, `status` | stop, restart (picks up `.env` changes), show what runs |
-| `./aurora logs [dist\|ui]` | follow a log |
+| `./aurora up [--gateway]` | start aurora-dist and the debug UI in the background, and open the UI; `--gateway` also starts the [gateway](#other-instances-the-gateway) |
+| `./aurora down`, `restart`, `status` | stop, restart as it was (picks up `.env` changes), show what runs |
+| `./aurora logs [dist\|ui\|gateway]` | follow a log |
 | `./aurora ask [-c] [-p PROGRAM] [-s SKILL,…] [-H] "…"` | run once and print the answer: `-c` continues the last session, `-s` names the skills (default every one), `-H` reads no history |
 | `./aurora skills`, `tasks` | list the skills, or the calls waiting for approval |
 | `./aurora archive SESSION…`, `archive --idle 30d`, `unarchive SESSION…` | archive sessions that run nothing (by id or name; `--idle`: every one idle that many days): compressed, out of memory and read-only until unarchived, as they were |
@@ -50,6 +50,29 @@ Then chat with the agent in the UI, or from the terminal:
 
 `--env FILE` before the command (or `AURORA_ENV_FILE`) uses another settings
 file: `./aurora --env ~/aurora.env up`.
+
+## Other instances: the gateway
+
+`./aurora up --gateway` starts aurora-gateway beside aurora-dist: this
+instance gets a key (in `.local/gateway/`), and pairs with other Aurora
+instances (another machine, a phone) by key, wherever they are, over
+[iroh](https://iroh.computer) and n0's public relays. A peer can be granted:
+
+- **send**: its sessions are imported here;
+- **fetch**: it fetches sessions from here;
+- **control**: it uses this instance as you do, from its own UI or script:
+  sessions, processes, approvals, skills. Give it only to your own devices.
+
+| Command | Does |
+| --- | --- |
+| `./aurora invite [--send] [--fetch] [--control]` | a code, good once for 10 minutes, that pairs both sides; the flags are what the other side may do here |
+| `./aurora peers add CODE\|TICKET [--send] [--fetch] [--control]` | redeem an invite, or add a peer by its ticket (then it must add yours) |
+| `./aurora peers`, `peers grant NAME --no-control`, `peers rm NAME` | list, change what a peer may do, remove it |
+| `./aurora send SESSION PEER`, `fetch PEER [SESSION]` | send a session, or fetch one (without a session: list the peer's) |
+| `./aurora --peer NAME ask "…"` (and `tasks`, `skills`, `api`, `archive`) | run on a peer that granted this instance control |
+
+The debug UI shows **Peers** when the gateway runs, and its header switches
+between this Aurora and a peer that granted it control.
 
 ## Settings
 
@@ -172,12 +195,15 @@ stops Aurora from starting, so write it again (`./aurora mcp NAME skill`).
 
 `./aurora rebuild` builds `bin/<os>-<arch>/` and `programs/` for this machine
 from the sources, cloned next to this repository (or in `--src DIR`):
-capcompute, aurora-capcompute, aurora-dist, aurora-brains and aurora-debug-ui.
-It needs Go, Rust (rustup, with the `wasm32-wasip1` target) and the Xcode
-Command Line Tools. Each Go module builds at its own `go.mod` pins, as a
-release does; `--workspace` builds the sources' `go.work` instead. It then
-writes `BUILD.json` (what each binary was built from) and `SHA256SUMS`, which
-`./aurora up` checks.
+capcompute, aurora-capcompute, aurora-dist, aurora-brains, aurora-debug-ui and
+aurora-gateway. It needs Go, Rust (rustup, with the `wasm32-wasip1` target) and
+the Xcode Command Line Tools. Each Go module builds at its own `go.mod` pins,
+as a release does; `--workspace` builds the sources' `go.work` instead.
+
+The gateway is the one Rust binary: `cargo build --release` in `aurora-gateway/`
+puts `aurora-gateway` beside aurora-dist and the debug UI. Rebuild writes
+`BUILD.json` (what each binary was built from, the gateway's commit included)
+and `SHA256SUMS`, which `./aurora up` checks.
 
 ## Releases
 
