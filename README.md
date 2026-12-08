@@ -104,7 +104,9 @@ ones stay as they were.
 
 Two optional servers give the agent more to work with. Each is set up once,
 then started and stopped on its own; setting it up writes its skill to
-`skills.local/`, so restart Aurora (`./aurora restart`) to add it.
+`skills.local/`, so restart Aurora (`./aurora restart`) to add it. A server's
+syscall is `core.mcp.<name>`; a skill written before it was (`mcp.<name>`)
+stops Aurora from starting, so write it again (`./aurora mcp NAME skill`).
 
 | Server | What the agent gets | Needs |
 | --- | --- | --- |
