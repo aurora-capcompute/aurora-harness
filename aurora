@@ -13,6 +13,10 @@
 #                                  skills (default every one), -H reads no history
 #   ./aurora skills                list the skills, as the server compiles them
 #   ./aurora tasks                 list calls waiting for approval
+#   ./aurora archive SESSION…      compress sessions that run nothing, out of memory until
+#                                  unarchived (by id or name); --idle 30d: every session
+#                                  that has run nothing for 30 days
+#   ./aurora unarchive SESSION…    bring archived sessions back as they were
 #   ./aurora api METHOD PATH [JSON]   raw call to the /v1 API over the socket
 #   ./aurora check                 a self-test with a fake model: needs no key, touches no data
 #   ./aurora rebuild [--src DIR] [--workspace]
@@ -228,6 +232,57 @@ cmd_tasks() {
   echo "resolve: ./aurora api POST /v1/tasks/<id>/resolve '{\"resolution\":{\"decision\":\"approved\"}}'" >&2
 }
 
+# session_ids prints the ids of the sessions named, by id or name, archived
+# ones included.
+session_ids() {
+  api GET '/v1/sessions?archived=include' | python3 -c '
+import json, sys
+rows = json.load(sys.stdin)
+for wanted in sys.argv[1:]:
+    found = [r["id"] for r in rows if wanted in (r["id"], r.get("name"))]
+    if not found:
+        sys.exit("no session " + wanted)
+    print(found[0])' "$@"
+}
+
+# cmd_archive archives sessions: the ones named, or with --idle every session
+# that has run nothing for that many days. One the server refuses, such as
+# one that runs, is said and passed over.
+cmd_archive() {
+  local ids
+  case "${1:-}" in
+    "") die "usage: ./aurora archive SESSION… | --idle 30d" ;;
+    --idle)
+      [[ ${2:-} =~ ^[0-9]+d$ ]] || die "--idle takes days, such as 30d"
+      ids="$(api GET /v1/sessions | python3 -c '
+import json, sys
+from datetime import datetime, timedelta, timezone
+before = datetime.now(timezone.utc) - timedelta(days=int(sys.argv[1]))
+for s in json.load(sys.stdin):
+    if not s.get("active_process_id") and datetime.fromisoformat(s["updated_at"].replace("Z", "+00:00")) < before:
+        print(s["id"])' "${2%d}")" ;;
+    *) ids="$(session_ids "$@")" || exit 1 ;;
+  esac
+  [[ -n $ids ]] || { say "nothing to archive"; return; }
+  local id out
+  for id in $ids; do
+    if out="$(curl -sS --fail-with-body --unix-socket "$SOCK" -X POST "http://aurora/v1/sessions/$id/archive" 2>/dev/null)"; then
+      printf '%s\n' "$out" | json '"archived %s: %.2f MB to %.2f MB" % (d.get("name") or d["id"], d["size"] / 1e6, d["archived_size"] / 1e6)'
+    else
+      say "$id stays: ${out:-aurora-dist unreachable}"
+    fi
+  done
+}
+
+cmd_unarchive() {
+  [[ $# -gt 0 ]] || die "usage: ./aurora unarchive SESSION…"
+  local id ids
+  ids="$(session_ids "$@")" || exit 1
+  for id in $ids; do
+    api POST "/v1/sessions/$id/unarchive" '{}' | json '"unarchived " + (d["session"].get("name") or d["session"]["id"])'
+  done
+}
+
 # check_cleanup stops what cmd_check started and removes its directory. It
 # runs on exit, after cmd_check returned, so it reads globals, and it goes on
 # past a process that is already gone.
@@ -353,10 +408,12 @@ case "${1:-up}" in
   ask)     shift; cmd_ask "$@" ;;
   skills)  cmd_skills ;;
   tasks)   cmd_tasks ;;
+  archive) shift; cmd_archive "$@" ;;
+  unarchive) shift; cmd_unarchive "$@" ;;
   api)     shift; api "$@"; echo ;;
   check)   cmd_check ;;
   rebuild) shift; cmd_rebuild "$@" ;;
   mcp)     shift; cmd_mcp "$@" ;;
   reset)   cmd_down; read -r -p "delete every local session in $DATA? [y/N] " a; [[ $a == y ]] && rm -rf "$DATA" && say "data deleted" ;;
-  *)       sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *)       sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

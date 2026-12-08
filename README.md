@@ -41,6 +41,7 @@ Then chat with the agent in the UI, or from the terminal:
 | `./aurora logs [dist\|ui]` | follow a log |
 | `./aurora ask [-c] [-p PROGRAM] [-s SKILL,…] [-H] "…"` | run once and print the answer: `-c` continues the last session, `-s` names the skills (default every one), `-H` reads no history |
 | `./aurora skills`, `tasks` | list the skills, or the calls waiting for approval |
+| `./aurora archive SESSION…`, `archive --idle 30d`, `unarchive SESSION…` | archive sessions that run nothing (by id or name; `--idle`: every one idle that many days): compressed, out of memory and read-only until unarchived, as they were |
 | `./aurora api METHOD PATH [JSON]` | a raw call to the `/v1` API |
 | `./aurora check` | a self-test with a fake model: needs no key, touches no data |
 | `./aurora rebuild [--src DIR] [--workspace]` | build the binaries from source, see [Building](#building) |
