@@ -8,6 +8,9 @@
 #   ./aurora mcp serena remove NAME                forget a project (its code stays as it is)
 #   ./aurora mcp serena start | stop | restart     every project's server
 #   ./aurora mcp firefox install [--port N] [--window] [--force]
+#   ./aurora mcp firefox yolo on | off               on: the browser may open this machine's
+#                                                  and private networks' addresses too, Aurora's
+#                                                  own UI included (off: public addresses only)
 #   ./aurora mcp NAME start | stop | restart | status | logs    NAME: firefox or serena-<project>
 #   ./aurora mcp NAME skill                        pin the running server's tools in its skill again
 #   ./aurora mcp start | stop                      every installed server
@@ -376,17 +379,54 @@ firefox_start() {
   server="/bin/sh '$ROOT/mcp/firefox/session.sh' '$sessions' '$NODE_BIN/npx' -y @mozilla/firefox-mcp@$FIREFOX_MCP_VERSION --tool-preset slim --firefox-path '$FIREFOX'"
   # Public addresses only, through private.pac: a proxy that refuses every
   # connection takes the rest, localhost included, with no direct fallback.
+  # YOLO mode (firefox yolo on) leaves the browser direct, to any address:
+  # Aurora's own UI and API, and whatever this machine's networks reach.
   local pac pref
-  pac="$(python3 -c 'import pathlib, sys; print(pathlib.Path(sys.argv[1]).resolve().as_uri())' "$ROOT/mcp/firefox/private.pac")"
-  for pref in network.proxy.type=2 "network.proxy.autoconfig_url=$pac" network.proxy.allow_hijacking_localhost=true \
-    network.proxy.failover_direct=false network.proxy.no_proxies_on=; do
-    server+=" --pref '$pref'"
-  done
+  if [[ ${YOLO:-0} == 1 ]]; then
+    say "firefox: YOLO mode: the browser reaches any address, this machine's included"
+  else
+    pac="$(python3 -c 'import pathlib, sys; print(pathlib.Path(sys.argv[1]).resolve().as_uri())' "$ROOT/mcp/firefox/private.pac")"
+    for pref in network.proxy.type=2 "network.proxy.autoconfig_url=$pac" network.proxy.allow_hijacking_localhost=true \
+      network.proxy.failover_direct=false network.proxy.no_proxies_on=; do
+      server+=" --pref '$pref'"
+    done
+  fi
   [[ $HEADLESS == 1 ]] && server+=" --headless"
   mcp_launch firefox "$PORT" "$NODE_BIN:/usr/bin:/bin:/usr/sbin" \
     "$NODE_BIN/npx" -y "supergateway@$SUPERGATEWAY_VERSION" --stdio "$server" \
     --outputTransport streamableHttp --stateful --sessionTimeout 3600000 \
     --host 127.0.0.1 --port "$PORT" --logLevel info
+}
+
+# firefox_yolo turns YOLO mode on or off, and restarts the server if it runs.
+firefox_yolo() {
+  local mode
+  case "${1:-}" in
+    on) mode=1 ;;
+    off) mode=0 ;;
+    *) die "usage: ./aurora mcp firefox yolo on | off" ;;
+  esac
+  mcp_installed firefox || die "install Firefox first: ./aurora mcp firefox install"
+  local config; config="$(mcp_dir firefox)/config"
+  grep -v '^YOLO=' "$config" > "$config.new" && echo "YOLO=$mode" >> "$config.new" && mv "$config.new" "$config"
+  say "firefox: YOLO mode $1$([[ $mode == 1 ]] && echo ": the browser may open any address, this machine's and its networks' included")"
+  # The skill tells the agent what the browser reaches: say it again.
+  local skill="$ROOT/skills.local/firefox.json"
+  if [[ -f $skill ]]; then
+    python3 - "$skill" "$mode" <<'PY'
+import json, sys
+path, yolo = sys.argv[1], sys.argv[2] == "1"
+public = "The browser reaches public http and https pages only: local and private addresses are refused."
+anything = "The browser reaches any address (YOLO mode), this machine's included: Aurora's own debug UI is http://127.0.0.1:8090 unless AURORA_UI_ADDR says otherwise."
+skill = json.load(open(path))
+text = skill.get("instructions", "")
+skill["instructions"] = text.replace(public, anything) if yolo else text.replace(anything, public)
+if skill["instructions"] != text:
+    open(path, "w").write(json.dumps(skill, indent=2) + "\n")
+    print("\u203a firefox: the skill says so; ./aurora restart loads it", file=sys.stderr)
+PY
+  fi
+  if mcp_running firefox; then mcp_stop firefox; firefox_start; fi
 }
 
 # ---- skill: pin a running server's tools again -------------------------------
@@ -479,7 +519,8 @@ cmd_mcp() {
     restart) mcp_stop "$name"; if [[ $kind == serena ]]; then serena_start "$name"; else firefox_start; fi ;;
     status)  mcp_list | grep "^$name " || true ;;
     logs)    tail -n 50 -f "$(mcp_dir "$name")/server.log" ;;
+    yolo)    [[ $kind == firefox ]] || die "YOLO mode is the browser's"; firefox_yolo "$@" ;;
     skill)   mcp_skill "$name" ;;
-    *) die "mcp $name takes install, start, stop, restart, status, logs or skill" ;;
+    *) die "mcp $name takes install, start, stop, restart, status, logs, skill or (firefox) yolo" ;;
   esac
 }

@@ -1,0 +1,4 @@
+{
+  "description": "How to work on Aurora's own sources: read, change, test, rebuild, restart, commit",
+  "instructions": "You are working on Aurora itself: its sources are the checkouts in @WORKSPACE@, described by @WORKSPACE@/AGENTS.md and each repository's README; read them before changing a repository. Work in small steps: 1. Read the code (serena, repo-log, repo-diff) and say what you will change and why. 2. Change it with the code tools. 3. Check it: go-vet and go-test (or cargo-test) in what you changed, until they pass. 4. To run it: rebuild, then aurora-restart; your run goes on after the restart; read aurora-status and aurora-logs, and look at the UI in the browser (http://127.0.0.1:8090) when the change shows there. 5. Commit each finished step with repo-commit, a message that says what changed and why. Push only when a person asks. Never change aurora-harness/.env or read it."
+}

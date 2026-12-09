@@ -1,0 +1,27 @@
+{
+  "description": "Build and test Aurora's sources: go vet and test per module, cargo test per crate, the whole suite, the agent, and the harness's binaries from the checkouts",
+  "instructions": "Use core_command with these operations to check a change to Aurora's sources (@WORKSPACE@) before it is committed or run: go-vet and go-test in the module you changed (pkg narrows it, such as ./internal/agent/...), cargo-test in a Rust crate, then test-all before a commit that spans modules. rebuild builds the harness's binaries and the agent from the checkouts; aurora-restart then runs them. A failing test is read, fixed and run again, never skipped.",
+  "syscalls": [{"syscall": "core.command", "capabilities": [
+    {"operation": "go-vet", "description": "go vet ./... in one Go module, and the files gofmt would change",
+     "path": "/bin/sh", "args": ["-c", "cd @WORKSPACE@/\"$1\" && go vet ./... && gofmt -l .", "sh", "{module}"],
+     "params": {"module": @GO_MODULES@},
+     "dir": "@WORKSPACE@", "env": @ENV@, "timeout_ms": 300000, "max_output_bytes": 262144, "require_approval": false},
+    {"operation": "go-test", "description": "go test in one Go module (pkg: ./... by default, or a package such as ./internal/agent/...; run: a test name pattern, . for all)",
+     "path": "/bin/sh", "args": ["-c", "set -o pipefail; cd @WORKSPACE@/\"$1\" && go test -count=1 -run \"$3\" \"$2\" 2>&1 | tail -n 400", "sh", "{module}", "{pkg}", "{run}"],
+     "params": {"module": @GO_MODULES@, "pkg": {"pattern": "^\\./[A-Za-z0-9_./-]{0,120}$", "default": "./..."}, "run": {"pattern": "^[A-Za-z0-9_.|^$()*+?\\[\\]/-]{1,120}$", "default": "."}},
+     "dir": "@WORKSPACE@", "env": @ENV@, "timeout_ms": 600000, "max_output_bytes": 262144, "require_approval": false},
+    {"operation": "cargo-test", "description": "cargo test in one Rust crate",
+     "path": "/bin/sh", "args": ["-c", "set -o pipefail; cd @WORKSPACE@/\"$1\" && cargo test --workspace 2>&1 | grep -v '^test .* ok$' | tail -n 400", "sh", "{crate}"],
+     "params": {"crate": @CRATES@},
+     "dir": "@WORKSPACE@", "env": @ENV@, "timeout_ms": 900000, "max_output_bytes": 262144, "require_approval": false},
+    {"operation": "test-all", "description": "make vet, then every Go module's tests with -race and every crate's tests: the whole suite (about 5 minutes)",
+     "path": "/bin/sh", "args": ["-c", "set -o pipefail; cd @WORKSPACE@ && make vet && (make test 2>&1 | grep -v '^ok ' | tail -n 300) && (make test-rust 2>&1 | grep -E '^(test result|error|failures|---- )' | tail -n 100)"],
+     "dir": "@WORKSPACE@", "env": @ENV@, "timeout_ms": 1500000, "max_output_bytes": 262144, "require_approval": false},
+    {"operation": "build-agent", "description": "Build the agent program (agent.wasm) from aurora-brains",
+     "path": "/bin/sh", "args": ["-c", "set -o pipefail; cd @WORKSPACE@ && make agent 2>&1 | tail -n 100"],
+     "dir": "@WORKSPACE@", "env": @ENV@, "timeout_ms": 600000, "require_approval": false},
+    {"operation": "rebuild", "description": "Build the harness's binaries and agent from the checkouts (aurora rebuild --workspace); aurora-restart runs them",
+     "path": "@ROOT@/aurora", "args": ["rebuild", "--workspace"],
+     "dir": "@ROOT@", "env": @ENV@, "timeout_ms": 1200000, "max_output_bytes": 131072, "require_approval": false}
+  ]}]
+}

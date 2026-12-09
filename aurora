@@ -29,6 +29,13 @@
 #   ./aurora mcp …                 optional MCP servers beside Aurora (serena: code by symbols;
 #                                  firefox: a browser): install, start, stop; ./aurora mcp help
 #
+# Aurora working on itself (dev/skills/):
+#   ./aurora dev install [--workspace DIR] [--force]
+#                                  write the skills for it: git in the checkouts, build and
+#                                  test, its own status, logs, API and restart, and how to
+#                                  work; DIR holds the sources (default: above this one)
+#   ./aurora dev remove            remove them
+#
 # With the gateway (aurora-gateway's docs/DESIGN.md):
 #   ./aurora peers                 this instance's ticket, and the peers with their grants
 #   ./aurora peers add TICKET|INVITE [--send] [--fetch] [--control]
@@ -71,6 +78,7 @@ platform() {
 BIN="$ROOT/bin/$(platform)"
 
 ENV_FILE="${AURORA_ENV_FILE:-$ROOT/.env}"
+ENV_NAMED="${AURORA_ENV_FILE:+1}"
 
 load_env() {
   if [[ ! -f "$ENV_FILE" ]]; then
@@ -183,6 +191,7 @@ cmd_up() {
   [[ $gateway == 0 || -x "$BIN/aurora-gateway" ]] ||
     die "no aurora-gateway in bin/$(platform): build it with ./aurora rebuild (needs the sources and Rust)"
   mkdir -p "$RUN" "$LOCAL/logs" "$DATA" "$ROOT/docs"
+  echo "$ENV_FILE" > "$RUN/env_file"
   # Fingerprints of injected credentials in the audit trail are keyed by this.
   [[ -f "$LOCAL/audit.key" ]] || (umask 077; openssl rand -hex 32 > "$LOCAL/audit.key")
   export AURORA_AUDIT_KEY_FILE="$LOCAL/audit.key"
@@ -225,6 +234,9 @@ start_gateway() {
 }
 
 cmd_restart() {
+  # A restart keeps the settings file up was given, unless it names another:
+  # Aurora restarting itself (dev-harness) names none.
+  [[ -z $ENV_NAMED && -f "$RUN/env_file" ]] && ENV_FILE="$(cat "$RUN/env_file")"
   local gateway=""
   pid_alive gateway && gateway=--gateway
   cmd_down
@@ -495,6 +507,69 @@ PY
   say "built $(platform): $(du -sh "$BIN" | cut -f1) of binaries; BUILD.json and SHA256SUMS updated"
 }
 
+# ---- Aurora working on itself ----------------------------------------------
+
+# cmd_dev writes, or removes, the skills Aurora uses to work on its own
+# sources: dev/skills/*.json with this machine's paths filled in, into
+# skills.local/, where they stay yours (a restart loads them).
+cmd_dev() {
+  : "${AURORA_SKILLS_EXTRA:=$ROOT/skills.local}"
+  case "${1:-}" in
+    install) shift; dev_install "$@" ;;
+    remove)
+      local file
+      for file in "$ROOT"/dev/skills/*.json; do rm -f "$AURORA_SKILLS_EXTRA/$(basename "$file")"; done
+      say "removed the dev skills; ./aurora restart to unload them" ;;
+    *) die "usage: ./aurora dev install [--workspace DIR] [--force] | remove" ;;
+  esac
+}
+
+dev_install() {
+  local workspace force=0
+  workspace="$(dirname "$ROOT")"
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --workspace) workspace="$(cd "${2:?--workspace needs a directory}" && pwd)"; shift 2 ;;
+      --force) force=1; shift ;;
+      *) die "dev install takes --workspace DIR and --force" ;;
+    esac
+  done
+  # The skills' commands name these paths unquoted, inside sh -c.
+  [[ $workspace$ROOT =~ ^[A-Za-z0-9_./-]+$ ]] || die "the workspace and harness paths may hold only letters, digits and _ . / -"
+  mkdir -p "$AURORA_SKILLS_EXTRA"
+  python3 - "$ROOT" "$workspace" "$force" "$HOME" "$AURORA_SKILLS_EXTRA" <<'PY'
+import glob, json, os, sys
+root, ws, force, home, out = sys.argv[1], sys.argv[2], sys.argv[3] == "1", sys.argv[4], sys.argv[5]
+repos = [d for d in sorted(os.listdir(ws)) if os.path.isdir(os.path.join(ws, d, ".git"))]
+if not repos:
+    sys.exit("no git checkouts in " + ws)
+go = [d for d in repos if os.path.exists(os.path.join(ws, d, "go.mod"))]
+crates = [d for d in repos if os.path.exists(os.path.join(ws, d, "Cargo.toml"))]
+env = {
+    "HOME": home,
+    "PATH": ":".join(["/opt/homebrew/opt/rustup/bin", home + "/go/bin", home + "/.cargo/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]),
+    "GIT_TERMINAL_PROMPT": "0", "GIT_PAGER": "cat", "GOPRIVATE": "github.com/aurora-capcompute/*",
+}
+fill = {"@REPOS@": json.dumps(repos), "@REPOS_SH@": " ".join(repos), "@GO_MODULES@": json.dumps(go or repos[:1]),
+        "@CRATES@": json.dumps(crates or repos[:1]), "@ENV@": json.dumps(env), "@WORKSPACE@": ws, "@ROOT@": root}
+for template in sorted(glob.glob(os.path.join(root, "dev", "skills", "*.json"))):
+    text = open(template).read()
+    for marker, value in fill.items():
+        text = text.replace(marker, value)
+    json.loads(text)
+    name = os.path.basename(template)
+    target = os.path.join(out, name)
+    if os.path.exists(target) and not force:
+        print("› " + name + ": kept (yours; --force replaces it)", file=sys.stderr)
+        continue
+    with open(target, "w") as f:
+        f.write(text)
+    print("› " + name + ": written", file=sys.stderr)
+print("› repositories: " + " ".join(repos), file=sys.stderr)
+PY
+  say "./aurora restart loads them; a process names them (-s dev-git,dev-build,dev-harness,dev-workflow,…) or gets every skill"
+}
+
 # ---- the gateway's commands -----------------------------------------------
 
 # grants_json turns --send, --fetch and --control (and with --no-, their
@@ -586,7 +661,7 @@ print("fetched session %s from %s: %s" % (d["session"], sys.argv[1], ", ".join(r
 
 while [[ $# -gt 0 && $1 == --* ]]; do
   case "$1" in
-    --env) ENV_FILE="$(cd "$(dirname "${2:?--env needs a file}")" && pwd)/$(basename "$2")"; shift 2 ;;
+    --env) ENV_FILE="$(cd "$(dirname "${2:?--env needs a file}")" && pwd)/$(basename "$2")"; ENV_NAMED=1; shift 2 ;;
     --peer) PEER="${2:?--peer needs a peer name}"; shift 2 ;;
     *) break ;;
   esac
@@ -608,9 +683,10 @@ case "${1:-up}" in
   rebuild) shift; cmd_rebuild "$@" ;;
   mcp)     shift; cmd_mcp "$@" ;;
   peers)   shift; cmd_peers "$@" ;;
+  dev)     shift; cmd_dev "$@" ;;
   invite)  shift; cmd_invite "$@" ;;
   send)    shift; cmd_send "$@" ;;
   fetch)   shift; cmd_fetch "$@" ;;
   reset)   cmd_down; read -r -p "delete every local session in $DATA? [y/N] " a; [[ $a == y ]] && rm -rf "$DATA" && say "data deleted" ;;
-  *)       sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *)       sed -n '2,52p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
