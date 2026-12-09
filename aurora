@@ -14,6 +14,8 @@
 #   ./aurora ask [-c] [-p PROGRAM] [-s SKILL,…] [-H] "…"
 #                                  run once: -c continues the last session, -s names the
 #                                  skills (default every one), -H reads no history
+#   ./aurora steer "…"             tell the last session's running agent, which reads it
+#                                  before its next step
 #   ./aurora skills                list the skills, as the server compiles them
 #   ./aurora tasks                 list calls waiting for approval
 #   ./aurora archive SESSION…      compress sessions that run nothing, out of memory until
@@ -317,6 +319,19 @@ print(json.dumps(b))' "$input" "$program" "$skills" "$history")"
     esac
     sleep 1
   done
+}
+
+cmd_steer() {
+  [[ $# -ge 1 ]] || die 'usage: ./aurora steer "your message"'
+  ready
+  [[ -f "$RUN/last_session" ]] || die "no last session: start one with ./aurora ask"
+  local session proc body
+  session="$(cat "$RUN/last_session")"
+  proc="$(api GET "/v1/sessions/$session?journals=none" | json 'd["session"].get("active_process_id", "")')"
+  [[ -n "$proc" ]] || die "session $session runs nothing now: ask again with ./aurora ask -c"
+  body="$(python3 -c 'import json, sys; print(json.dumps({"text": sys.argv[1], "from": {"kind": "person", "name": "cli"}}))' "$*")"
+  api POST "/v1/processes/$proc/messages" "$body" >/dev/null || exit 1
+  say "passed to $proc: it reads this before its next step"
 }
 
 cmd_skills() {
@@ -674,6 +689,7 @@ case "${1:-up}" in
   status)  cmd_status ;;
   logs)    tail -n 50 -f "$LOCAL/logs/${2:-dist}.log" ;;
   ask)     shift; cmd_ask "$@" ;;
+  steer)   shift; cmd_steer "$@" ;;
   skills)  cmd_skills ;;
   tasks)   cmd_tasks ;;
   archive) shift; cmd_archive "$@" ;;
@@ -688,5 +704,5 @@ case "${1:-up}" in
   send)    shift; cmd_send "$@" ;;
   fetch)   shift; cmd_fetch "$@" ;;
   reset)   cmd_down; read -r -p "delete every local session in $DATA? [y/N] " a; [[ $a == y ]] && rm -rf "$DATA" && say "data deleted" ;;
-  *)       sed -n '2,52p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *)       sed -n '2,54p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

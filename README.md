@@ -40,6 +40,7 @@ Then chat with the agent in the UI, or from the terminal:
 | `./aurora down`, `restart`, `status` | stop, restart as it was (picks up `.env` changes), show what runs |
 | `./aurora logs [dist\|ui\|gateway]` | follow a log |
 | `./aurora ask [-c] [-p PROGRAM] [-s SKILL,…] [-H] "…"` | run once and print the answer: `-c` continues the last session, `-s` names the skills (default every one), `-H` reads no history |
+| `./aurora steer "…"` | tell the last session's running agent something: it reads it before its next step (in the debug UI, Send becomes Steer while a run works) |
 | `./aurora skills`, `tasks` | list the skills, or the calls waiting for approval |
 | `./aurora archive SESSION…`, `archive --idle 30d`, `unarchive SESSION…` | archive sessions that run nothing (by id or name; `--idle`: every one idle that many days): compressed, out of memory and read-only until unarchived, as they were |
 | `./aurora api METHOD PATH [JSON]` | a raw call to the `/v1` API |
@@ -246,6 +247,11 @@ From 0.6.0, the browser is aurora-dist's `core.browser` (the `browser` skill),
 and `./aurora mcp firefox` is gone: a `skills.local/firefox.json` it wrote names
 a server that no longer runs, so remove it (the old server's state in
 `.local/mcp/firefox/` can go too).
+
+From 0.7.0, a session's scratch memory lives in its event stream, and there is
+no migration: a session's `scratch.jsonl` from an earlier release is not read
+(it stays on disk). The agent speaks ABI 5, so a run that was unfinished
+forks into the new world on the first `up`.
 
 ## License
 

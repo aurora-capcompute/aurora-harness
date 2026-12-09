@@ -1,29 +1,29 @@
 {
-  "version": "0.6.1",
+  "version": "0.7.0",
   "platform": "darwin-arm64",
-  "built": "2026-12-09T10:45:56Z",
+  "built": "2026-12-09T14:43:06Z",
   "workspace": false,
   "go": "go1.27.4",
   "rust": "1.100.0",
   "sources": {
     "capcompute": {
-      "commit": "f199af4d6522a5983f1c98e1ad5bc27c9983d458",
+      "commit": "2f139d0ffd09878ac41e09484f079ee9c9360e29",
       "uncommitted_changes": false
     },
     "aurora-capcompute": {
-      "commit": "4f98104c77053ff3d6cac384695ba1428b96f80e",
+      "commit": "978b27f3128e6e09a2ca940f2ac09bf699022fa1",
       "uncommitted_changes": false
     },
     "aurora-dist": {
-      "commit": "b72c47aeadb5c8573158c3861e0bc41a16d48e68",
+      "commit": "03266bafff7020928860636d3b31becbd1cb8b43",
       "uncommitted_changes": false
     },
     "aurora-brains": {
-      "commit": "69f805ce30d11054d90fcd9f020b435f13fb205f",
+      "commit": "b824ef1ddeff44b1b55ca0b5af2a51a41c3a5cbc",
       "uncommitted_changes": false
     },
     "aurora-debug-ui": {
-      "commit": "dc8b283326244ab82225ecf999ef6374803d5e8e",
+      "commit": "904d7ab01e76119c3e35bcba16e5890bb53fc4e4",
       "uncommitted_changes": false
     },
     "aurora-gateway": {
@@ -32,7 +32,7 @@
     }
   },
   "aurora_dist_pins": {
-    "github.com/aurora-capcompute/aurora-capcompute": "v0.0.0-20261209083921-4f98104c7705",
-    "github.com/aurora-capcompute/capcompute": "v0.0.0-20261207141525-f199af4d6522"
+    "github.com/aurora-capcompute/aurora-capcompute": "v0.0.0-20261209144157-978b27f3128e",
+    "github.com/aurora-capcompute/capcompute": "v0.0.0-20261209144137-2f139d0ffd09"
   }
 }
