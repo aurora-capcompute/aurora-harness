@@ -204,7 +204,9 @@ installs or at `$AURORA_FIREFOX`.
 - **Public pages only**, like the `web` skill: it refuses this machine's and private
   networks' addresses, for every request a page makes. A skill of yours in
   `skills.local/browser.json` with `"allow_private_network": true` lets it open
-  them, Aurora's own UI included; `"headless": true` hides the window.
+  them, Aurora's own UI included; `"headless": true` hides the window, and
+  `"isolate_sessions": true` gives each session cookies of its own (a sign-in
+  then lasts only for that session).
 
 ## Safety
 
