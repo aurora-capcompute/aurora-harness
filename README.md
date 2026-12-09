@@ -64,6 +64,7 @@ sources (the checkouts beside this repository, or `--workspace DIR`):
 | `dev-build` | `go vet` and `go test` per module, `cargo test` per crate, the whole suite, the agent, and `rebuild --workspace` |
 | `dev-harness` | its own status, logs and `/v1` API (GET), the self-test, and a restart a few seconds after the call answers: the run goes on after it |
 | `dev-workflow` | how to work: read, change, test, rebuild, restart, look at the UI, commit |
+| `dev-android` | aurora-android: the core's tests, the APK, the emulator, the app on it (launch, screen, tap, type, log), the phone's own API, all through `aurora-android/dev/android.sh` |
 
 With Serena (`./aurora mcp serena add ..`) it reads and edits the code by
 symbols. `./aurora restart` loads the skills; `./aurora dev remove` removes
