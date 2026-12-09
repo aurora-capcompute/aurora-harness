@@ -108,6 +108,7 @@ how to use them. Every process gets every skill unless it names some.
 | --- | --- |
 | `model` | the model: DeepSeek's `deepseek-flash` (hidden from the agent's tools), with strict tool calls, so the model's arguments always fit each tool's schema (DeepSeek serves them at its beta endpoint) |
 | `web` | `GET` on any public web page or API |
+| `browser` | a real Firefox in a window: pages, snapshots, clicks, fields and keys; it hands the browser to you to sign in ([The browser](#the-browser)) |
 | `memory` | the session's scratch memory, where large results are saved |
 | `docs` | the Markdown documents in `docs/`, and saving a lesson there (a person approves each) |
 | `gate` | asking a person to approve before going on |
@@ -153,15 +154,11 @@ stops Aurora from starting, so write it again (`./aurora mcp NAME skill`).
 | Server | What the agent gets | Needs |
 | --- | --- | --- |
 | `serena-<project>` | a project's code by its symbols, over language servers: find a symbol, its references and implementations, diagnostics; edit a symbol's body, insert, replace text, create files, rename and delete symbols ([Serena](https://github.com/oraios/serena) v2.1.0) | [uv](https://docs.astral.sh/uv/); per language: Go (gopls, installed for you), Rust (rust-analyzer, installed with rustup), TypeScript and JavaScript (Node.js) |
-| `firefox` | a Firefox it drives: open pages, read them, click, fill and type ([firefox-mcp](https://github.com/mozilla/firefox-mcp) 0.11.2, through [supergateway](https://github.com/supercorp-ai/supergateway)) | Firefox, Node.js 20.19 or later |
 
 ```sh
 ./aurora mcp serena add ~/code/myapp                 # serena-myapp; --name to call it something else
 ./aurora mcp serena add ~/code/api --languages go     # another project, another server: serena-api
 ./aurora mcp serena start                             # every project's server
-./aurora mcp firefox install                          # --window to see the browser
-./aurora mcp firefox yolo on                          # let it open this machine's addresses too
-./aurora mcp firefox start
 ./aurora restart                                      # adds their skills
 ./aurora mcp                                          # what is installed, what runs, where
 ```
@@ -176,30 +173,38 @@ stops Aurora from starting, so write it again (`./aurora mcp NAME skill`).
 - **Languages.** `--languages go,rust,typescript` is the default; `typescript` covers
   JavaScript. Adding a project again keeps its `project.yml` and adds a language it
   lacks.
-- **Approvals.** None: Serena reads and edits the project, and the browser opens
-  pages, clicks and types, with no one asked. Keep the project in git and review
-  what Serena changed; the browser starts from an empty profile, with none of your
-  logins.
-- **The browser reaches public pages only**, like the `web` skill: it opens `http` and
-  `https` URLs, and `mcp/firefox/private.pac` sends loopback (Aurora's own API and
-  UI, the other MCP servers), private and link-local addresses to a proxy that
-  refuses them, unless `./aurora mcp firefox yolo on` lets it open any address
-  (and says so in the browser's skill); `yolo off` restores the guard. Serena's shell tool and memories, and the browser's uploads and screenshots, are
+- **Approvals.** None: Serena reads and edits the project with no one asked. Keep
+  the project in git and review what it changed. Its shell tool and memories are
   not granted at all.
 - **State.** Each Serena server keeps its project's language servers warm for as long
-  as it runs. Each
-  Aurora session gets a Firefox of its own, so sessions use the browser at the same
-  time without meeting: its tabs last as long as the session's connection to the
-  server (30 minutes idle), in a new profile under `.local/mcp/firefox/sessions/`,
-  never yours, deleted when the connection ends. Cookies and logins go with it.
+  as it runs.
 - **Other commands.** `./aurora mcp NAME stop | restart | status | logs`, where NAME is
-  `firefox` or `serena-<name>`;
-  `./aurora mcp start | stop` for every installed server; `./aurora mcp NAME skill`
-  pins the running server's tools in its skill again (after an upgrade, with Aurora
-  up); `firefox install --force` or `serena add DIR --force` replaces a skill you
+  `serena-<name>`; `./aurora mcp start | stop` for every installed server;
+  `./aurora mcp NAME skill` pins the running server's tools in its skill again
+  (after an upgrade, with Aurora up); `serena add DIR --force` replaces a skill you
   edited with the shipped one, keeping yours in `.local/mcp/NAME/`.
-- All listen on `127.0.0.1` only: Firefox on 9122, the Serena projects on the first
-  free ports from 9121 (`--port` at `install` or `add`).
+- All listen on `127.0.0.1` only, on the first free ports from 9121 (`--port` at
+  `add`).
+
+## The browser
+
+The `browser` skill gives the agent aurora-dist's `core.browser`
+(aurora-dist's `docs/BROWSER.md`): a real Firefox, in a window you can watch,
+which it drives over WebDriver BiDi. It opens pages, reads them, takes a
+snapshot of what can be acted on, clicks, fills and types; each element is
+outlined before it acts. When a page needs you (a sign-in, a captcha, a
+payment), it hands the browser over: you do it, then answer its question in
+the UI or Slack, with a note if you like, and it goes on. Filling a whole form
+asks first. It needs Firefox (`brew install --cask firefox`), found where it
+installs or at `$AURORA_FIREFOX`.
+
+- **One profile, kept.** The browser's profile is `.local/data/browser/profile/`:
+  a sign-in you make there lasts for later runs. Each Aurora session has its own
+  tabs.
+- **Public pages only**, like the `web` skill: it refuses this machine's and private
+  networks' addresses, for every request a page makes. A skill of yours in
+  `skills.local/browser.json` with `"allow_private_network": true` lets it open
+  them, Aurora's own UI included; `"headless": true` hides the window.
 
 ## Safety
 
@@ -234,6 +239,11 @@ From 0.5.0, sessions are files (`.local/data/sessions/`) in place of a SQLite
 database, and there is no migration: an `.local/data/aurora.db` an earlier
 release left is not read, and its sessions do not load. It is never deleted;
 keep 0.4.0 to read them.
+
+From 0.6.0, the browser is aurora-dist's `core.browser` (the `browser` skill),
+and `./aurora mcp firefox` is gone: a `skills.local/firefox.json` it wrote names
+a server that no longer runs, so remove it (the old server's state in
+`.local/mcp/firefox/` can go too).
 
 ## License
 
