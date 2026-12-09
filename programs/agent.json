@@ -1,6 +1,6 @@
 {
   "description": "A general agent: plans with an LLM and drives its granted capabilities until the task is done, undoable effects registered along the way.",
-  "abi": 4,
+  "abi": 5,
   "input": {
     "type": "string",
     "description": "The task, in natural language."
