@@ -7,11 +7,7 @@
 #   ./aurora mcp serena add DIR [--name NAME] [--languages go,rust,typescript] [--port N] [--force]
 #   ./aurora mcp serena remove NAME                forget a project (its code stays as it is)
 #   ./aurora mcp serena start | stop | restart     every project's server
-#   ./aurora mcp firefox install [--port N] [--window] [--force]
-#   ./aurora mcp firefox yolo on | off               on: the browser may open this machine's
-#                                                  and private networks' addresses too, Aurora's
-#                                                  own UI included (off: public addresses only)
-#   ./aurora mcp NAME start | stop | restart | status | logs    NAME: firefox or serena-<project>
+#   ./aurora mcp NAME start | stop | restart | status | logs    NAME: serena-<project>
 #   ./aurora mcp NAME skill                        pin the running server's tools in its skill again
 #   ./aurora mcp start | stop                      every installed server
 #
@@ -19,23 +15,19 @@
 # project added is a server of its own, serena-<name>, with a skill of its own
 # (skills.local/serena-<name>.json); Serena's settings and project.yml for it stay
 # in .local/mcp/serena-<name>/. typescript covers JavaScript too.
-# firefox: a Firefox the agent drives, through supergateway (firefox-mcp
-# speaks only stdio, and a stateful gateway keeps the browser between calls):
-# each MCP session gets a Firefox and a profile of its own (mcp/firefox/session.sh).
+# The browser is no MCP server: it is aurora-dist's core.browser (the browser
+# skill).
 
 
 SERENA_VERSION="v2.1.0"
 SERENA_LANGUAGES="go,rust,typescript"
-SUPERGATEWAY_VERSION="4.4.0"
-FIREFOX_MCP_VERSION="0.11.2"
 
 mcp_dir() { echo "$LOCAL/mcp/$1"; }
-# mcp_servers lists the servers: firefox, then each Serena project's.
+# mcp_servers lists the servers: each Serena project's.
 mcp_servers() {
-  echo firefox
   local d; for d in "$LOCAL"/mcp/serena-*; do [[ -f $d/config ]] && basename "$d"; done; return 0
 }
-mcp_known() { [[ $1 == firefox ]] || { [[ $1 == serena-* ]] && mcp_installed "$1"; }; }
+mcp_known() { [[ $1 == serena-* ]] && mcp_installed "$1"; }
 mcp_installed() { [[ -f "$(mcp_dir "$1")/config" ]]; }
 mcp_load() { mcp_installed "$1" || die "$1 is not installed: ./aurora mcp $1 install"; . "$(mcp_dir "$1")/config"; }
 mcp_running() { local pid; pid="$(cat "$(mcp_dir "$1")/pid" 2>/dev/null)" && [[ -n $pid ]] && kill -0 "$pid" 2>/dev/null; }
@@ -337,105 +329,13 @@ serena_cmd() {
   [[ $any == 1 ]] || say "no Serena project: ./aurora mcp serena add DIR"
 }
 
-# ---- firefox ---------------------------------------------------------------
-
-firefox_install() {
-  local port=9122 headless=1 force=0
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      --port) port="${2:?--port needs a number}"; shift 2 ;;
-      --window) headless=0; shift ;;
-      --force) force=1; shift ;;
-      *) die "firefox install takes --port N, --window and --force" ;;
-    esac
-  done
-  local node firefox
-  node="$(node_bin)" || die "the Firefox server runs with Node.js 20.19 or later: brew install node"
-  firefox="$(find_tool "/Applications/Firefox.app/Contents/MacOS/firefox" "$HOME/Applications/Firefox.app/Contents/MacOS/firefox" "$(command -v firefox 2>/dev/null)")" ||
-    die "no Firefox found: install it (brew install --cask firefox), then run this again"
-  mkdir -p "$(mcp_dir firefox)"
-  say "fetching supergateway $SUPERGATEWAY_VERSION and firefox-mcp $FIREFOX_MCP_VERSION (npm)"
-  PATH="$node:/usr/bin:/bin" "$node/npm" exec --yes --package "supergateway@$SUPERGATEWAY_VERSION" --package "@mozilla/firefox-mcp@$FIREFOX_MCP_VERSION" -- true >/dev/null
-  cat > "$(mcp_dir firefox)/config" <<EOF
-PORT=$port
-HEADLESS=$headless
-NODE_BIN="$node"
-FIREFOX="$firefox"
-EOF
-  mcp_write_skill firefox "$port" "$force"
-  say "firefox installed ($([[ $headless == 1 ]] && echo headless || echo in a window)); start it: ./aurora mcp firefox start"
-}
-
-firefox_start() {
-  [[ $# == 0 ]] || die "firefox start takes no options: install again to change them"
-  mcp_load firefox
-  local sessions server
-  sessions="$(mcp_dir firefox)/sessions"
-  # Each MCP session runs its own firefox-mcp, and session.sh gives it a new
-  # profile under sessions/, removed when the session ends: the agent never
-  # sees your own cookies or logins, nor one Aurora session another's. None
-  # is running yet, so what is there was left by a server that was killed.
-  rm -rf "$sessions"
-  server="/bin/sh '$ROOT/mcp/firefox/session.sh' '$sessions' '$NODE_BIN/npx' -y @mozilla/firefox-mcp@$FIREFOX_MCP_VERSION --tool-preset slim --firefox-path '$FIREFOX'"
-  # Public addresses only, through private.pac: a proxy that refuses every
-  # connection takes the rest, localhost included, with no direct fallback.
-  # YOLO mode (firefox yolo on) leaves the browser direct, to any address:
-  # Aurora's own UI and API, and whatever this machine's networks reach.
-  local pac pref
-  if [[ ${YOLO:-0} == 1 ]]; then
-    say "firefox: YOLO mode: the browser reaches any address, this machine's included"
-  else
-    pac="$(python3 -c 'import pathlib, sys; print(pathlib.Path(sys.argv[1]).resolve().as_uri())' "$ROOT/mcp/firefox/private.pac")"
-    for pref in network.proxy.type=2 "network.proxy.autoconfig_url=$pac" network.proxy.allow_hijacking_localhost=true \
-      network.proxy.failover_direct=false network.proxy.no_proxies_on=; do
-      server+=" --pref '$pref'"
-    done
-  fi
-  [[ $HEADLESS == 1 ]] && server+=" --headless"
-  mcp_launch firefox "$PORT" "$NODE_BIN:/usr/bin:/bin:/usr/sbin" \
-    "$NODE_BIN/npx" -y "supergateway@$SUPERGATEWAY_VERSION" --stdio "$server" \
-    --outputTransport streamableHttp --stateful --sessionTimeout 3600000 \
-    --host 127.0.0.1 --port "$PORT" --logLevel info
-}
-
-# firefox_yolo turns YOLO mode on or off, and restarts the server if it runs.
-firefox_yolo() {
-  local mode
-  case "${1:-}" in
-    on) mode=1 ;;
-    off) mode=0 ;;
-    *) die "usage: ./aurora mcp firefox yolo on | off" ;;
-  esac
-  mcp_installed firefox || die "install Firefox first: ./aurora mcp firefox install"
-  local config; config="$(mcp_dir firefox)/config"
-  grep -v '^YOLO=' "$config" > "$config.new" && echo "YOLO=$mode" >> "$config.new" && mv "$config.new" "$config"
-  say "firefox: YOLO mode $1$([[ $mode == 1 ]] && echo ": the browser may open any address, this machine's and its networks' included")"
-  # The skill tells the agent what the browser reaches: say it again.
-  local skill="$ROOT/skills.local/firefox.json"
-  if [[ -f $skill ]]; then
-    python3 - "$skill" "$mode" <<'PY'
-import json, sys
-path, yolo = sys.argv[1], sys.argv[2] == "1"
-public = "The browser reaches public http and https pages only: local and private addresses are refused."
-anything = "The browser reaches any address (YOLO mode), this machine's included: Aurora's own debug UI is http://127.0.0.1:8090 unless AURORA_UI_ADDR says otherwise."
-skill = json.load(open(path))
-text = skill.get("instructions", "")
-skill["instructions"] = text.replace(public, anything) if yolo else text.replace(anything, public)
-if skill["instructions"] != text:
-    open(path, "w").write(json.dumps(skill, indent=2) + "\n")
-    print("\u203a firefox: the skill says so; ./aurora restart loads it", file=sys.stderr)
-PY
-  fi
-  if mcp_running firefox; then mcp_stop firefox; firefox_start; fi
-}
-
 # ---- skill: pin a running server's tools again -------------------------------
 
 # mcp_skill discovers the running server's tools through aurora-dist and
 # writes skills.local/NAME.json: the shipped skill's description, instructions
 # and settings, with every tool the server lists now but those it leaves out.
 # Every tool runs at once, with no one asked: Serena's edits are its job, and
-# git keeps what it changes; the browser runs in a profile of its own.
+# git keeps what it changes.
 mcp_skill() {
   local name="$1"
   mcp_load "$name"
@@ -451,10 +351,7 @@ skip = {
     "serena": {"execute_shell_command", "open_dashboard", "activate_project", "get_current_config", "onboarding",
                "write_memory", "read_memory", "list_memories", "delete_memory", "rename_memory", "edit_memory",
                "initial_instructions", "serena_repl"},
-    "firefox": {"upload_file_by_uid", "drag_by_uid_to_uid", "screenshot_page", "screenshot_by_uid", "clear_snapshot"},
 }[name]
-# The browser opens web pages only: file:, about: and the like stay shut.
-pages, pages_url = {"new_page", "navigate_page"}, "^https?://"
 found = json.load(open(discovered))
 skill = json.load(open(template))
 grant = skill["syscalls"][0]
@@ -465,9 +362,6 @@ for op in found["operations"]:
         continue
     item = dict(op["capability"])
     item["require_approval"] = False
-    url = item.get("input_schema", {}).get("properties", {}).get("url")
-    if name == "firefox" and op["name"] in pages and url:
-        url["pattern"] = pages_url
     grant["capabilities"].append(item)
 json.dump(skill, open(out, "w"), indent=2)
 open(out, "a").write("\n")
@@ -503,7 +397,7 @@ cmd_mcp() {
         if [[ $action == start ]]; then mcp_running "$name" || cmd_mcp "$name" start
         else mcp_stop "$name"; fi
       done
-      [[ $any == 1 ]] || say "no MCP server is installed: ./aurora mcp serena add DIR, ./aurora mcp firefox install"
+      [[ $any == 1 ]] || say "no MCP server is installed: ./aurora mcp serena add DIR"
       return ;;
     list) mcp_list; return ;;
     serena) shift; serena_cmd "$@"; return ;;
@@ -511,16 +405,14 @@ cmd_mcp() {
   esac
   local name="$1"; shift
   mcp_known "$name" || die "no MCP server $name; there are: $(mcp_servers | paste -sd' ' -) (a Serena project's is serena-NAME)"
-  local kind="${name%%-*}" action="${1:-status}"; [[ $# -gt 0 ]] && shift
+  local action="${1:-status}"; [[ $# -gt 0 ]] && shift
   case "$action" in
-    install) [[ $kind == firefox ]] || die "add a Serena project with ./aurora mcp serena add DIR"; firefox_install "$@" ;;
-    start)   if [[ $kind == serena ]]; then serena_start "$name" "$@"; else firefox_start "$@"; fi ;;
+    start)   serena_start "$name" "$@" ;;
     stop)    mcp_stop "$name" ;;
-    restart) mcp_stop "$name"; if [[ $kind == serena ]]; then serena_start "$name"; else firefox_start; fi ;;
+    restart) mcp_stop "$name"; serena_start "$name" ;;
     status)  mcp_list | grep "^$name " || true ;;
     logs)    tail -n 50 -f "$(mcp_dir "$name")/server.log" ;;
-    yolo)    [[ $kind == firefox ]] || die "YOLO mode is the browser's"; firefox_yolo "$@" ;;
     skill)   mcp_skill "$name" ;;
-    *) die "mcp $name takes install, start, stop, restart, status, logs, skill or (firefox) yolo" ;;
+    *) die "mcp $name takes start, stop, restart, status, logs or skill" ;;
   esac
 }

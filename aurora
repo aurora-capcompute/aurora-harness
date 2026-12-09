@@ -26,8 +26,8 @@
 #                                  build the binaries and the agent for this machine from the
 #                                  sources in DIR (default: the directory above this one)
 #   ./aurora reset                 stop, and delete every local session (.local/data)
-#   ./aurora mcp …                 optional MCP servers beside Aurora (serena: code by symbols;
-#                                  firefox: a browser): install, start, stop; ./aurora mcp help
+#   ./aurora mcp …                 optional MCP servers beside Aurora (serena: code by symbols):
+#                                  add, start, stop; ./aurora mcp help
 #
 # Aurora working on itself (dev/skills/):
 #   ./aurora dev install [--workspace DIR] [--force]
