@@ -1,0 +1,21 @@
+{
+  "description": "Aurora reading and running itself: its status and logs, its own API, the self-test, and a restart",
+  "instructions": "Use core_command with these operations to see Aurora as it runs: aurora-status, aurora-logs, and aurora-api for any GET of its own /v1 API (the session you run in, its processes and their journals, the worlds; add ?brief to a session to leave out large arguments). aurora-check runs a throwaway instance with a fake model. aurora-restart restarts Aurora a few seconds after it answers: this run stops, and goes on after the restart in a new revision, in the new world, so restart only when what you built is ready, and look at aurora-status and aurora-logs after it.",
+  "syscalls": [{"syscall": "core.command", "capabilities": [
+    {"operation": "aurora-status", "description": "What runs: aurora-dist, the UI, the gateway, health, waiting approvals",
+     "path": "@ROOT@/aurora", "args": ["status"], "dir": "@ROOT@", "env": @ENV@, "timeout_ms": 30000, "require_approval": false},
+    {"operation": "aurora-logs", "description": "The last 200 lines of a log: dist, ui, gateway or restart",
+     "path": "/bin/sh", "args": ["-c", "tail -n 200 @ROOT@/.local/logs/\"$1\".log", "sh", "{log}"],
+     "params": {"log": ["dist", "ui", "gateway", "restart"]},
+     "dir": "@ROOT@", "env": @ENV@, "timeout_ms": 30000, "max_output_bytes": 131072, "require_approval": false},
+    {"operation": "aurora-api", "description": "GET a path of Aurora's own /v1 API (such as /v1/sessions, /v1/sessions/ID?brief, /v1/worlds)",
+     "path": "@ROOT@/aurora", "args": ["api", "GET", "{path}"],
+     "params": {"path": {"pattern": "^/v1/[A-Za-z0-9_./?=&%-]{0,300}$"}},
+     "dir": "@ROOT@", "env": @ENV@, "timeout_ms": 60000, "max_output_bytes": 1048576, "require_approval": false},
+    {"operation": "aurora-check", "description": "The self-test: a throwaway Aurora with a fake model, one question, every skill compiled",
+     "path": "@ROOT@/aurora", "args": ["check"], "dir": "@ROOT@", "env": @ENV@, "timeout_ms": 300000, "require_approval": false},
+    {"operation": "aurora-restart", "description": "Restart Aurora in a few seconds, after this call answers: the new binaries, agent and skills take effect, and this run goes on after it",
+     "path": "/bin/sh", "args": ["-c", "nohup /bin/sh -c 'sleep 3; @ROOT@/aurora restart' >>@ROOT@/.local/logs/restart.log 2>&1 </dev/null & echo 'Aurora restarts in 3 seconds; this run goes on after it. Then read aurora-status and aurora-logs (restart).'"],
+     "dir": "@ROOT@", "env": @ENV@, "timeout_ms": 10000, "require_approval": false}
+  ]}]
+}

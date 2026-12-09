@@ -51,6 +51,24 @@ Then chat with the agent in the UI, or from the terminal:
 `--env FILE` before the command (or `AURORA_ENV_FILE`) uses another settings
 file: `./aurora --env ~/aurora.env up`.
 
+## Aurora working on itself
+
+`./aurora dev install` writes four skills into `skills.local/`, from
+`dev/skills/` with this machine's paths, for Aurora to work on its own
+sources (the checkouts beside this repository, or `--workspace DIR`):
+
+| Skill | Gives the agent |
+| --- | --- |
+| `dev-git` | every checkout's state, history, diffs and commits; commit locally (stages everything); pull fast-forward; push and discard ask a person |
+| `dev-build` | `go vet` and `go test` per module, `cargo test` per crate, the whole suite, the agent, and `rebuild --workspace` |
+| `dev-harness` | its own status, logs and `/v1` API (GET), the self-test, and a restart a few seconds after the call answers: the run goes on after it |
+| `dev-workflow` | how to work: read, change, test, rebuild, restart, look at the UI, commit |
+
+With Serena (`./aurora mcp serena add ..`) it reads and edits the code by
+symbols. `./aurora restart` loads the skills; `./aurora dev remove` removes
+them. Every command but push and discard runs without asking: give these
+skills only to a run you would let change your checkouts.
+
 ## Other instances: the gateway
 
 `./aurora up --gateway` starts aurora-gateway beside aurora-dist: this
@@ -142,6 +160,7 @@ stops Aurora from starting, so write it again (`./aurora mcp NAME skill`).
 ./aurora mcp serena add ~/code/api --languages go     # another project, another server: serena-api
 ./aurora mcp serena start                             # every project's server
 ./aurora mcp firefox install                          # --window to see the browser
+./aurora mcp firefox yolo on                          # let it open this machine's addresses too
 ./aurora mcp firefox start
 ./aurora restart                                      # adds their skills
 ./aurora mcp                                          # what is installed, what runs, where
@@ -164,7 +183,8 @@ stops Aurora from starting, so write it again (`./aurora mcp NAME skill`).
 - **The browser reaches public pages only**, like the `web` skill: it opens `http` and
   `https` URLs, and `mcp/firefox/private.pac` sends loopback (Aurora's own API and
   UI, the other MCP servers), private and link-local addresses to a proxy that
-  refuses them. Serena's shell tool and memories, and the browser's uploads and screenshots, are
+  refuses them, unless `./aurora mcp firefox yolo on` lets it open any address
+  (and says so in the browser's skill); `yolo off` restores the guard. Serena's shell tool and memories, and the browser's uploads and screenshots, are
   not granted at all.
 - **State.** Each Serena server keeps its project's language servers warm for as long
   as it runs. Each
