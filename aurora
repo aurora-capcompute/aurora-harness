@@ -3,9 +3,10 @@
 # default set of skills. Clone this repository, put the model's key in .env,
 # and run ./aurora up.
 #
-#   ./aurora [--env FILE] up [--gateway]
-#                                  start aurora-dist and the debug UI, and open the UI;
-#                                  --gateway also starts the gateway to other Aurora instances
+#   ./aurora [--env FILE] up [--no-gateway]
+#                                  start aurora-dist, the gateway to other Aurora instances
+#                                  and the debug UI, and open the UI; --no-gateway leaves
+#                                  the gateway out
 #   ./aurora down                  stop them
 #   ./aurora restart               down, then up as it was (picks up .env changes; skill
 #                                  edits need none)
@@ -181,18 +182,31 @@ start_dist() { # DATA SKILLS LOG PIDFILE [extra flags…]
 }
 
 cmd_up() {
-  local gateway=0
+  # The gateway starts with Aurora: it refuses every key it has not paired
+  # with, and pairing is the invite the Peers page makes. --no-gateway leaves
+  # it out, for a machine that must not be dialled at all.
+  local gateway=1 chosen
   case "${1:-}" in
     "") ;;
     --gateway) gateway=1 ;;
-    *) die "up takes --gateway or nothing" ;;
+    --no-gateway) gateway=0 ;;
+    *) die "up takes --no-gateway, or nothing: the gateway starts by default" ;;
   esac
+  chosen=$gateway
   load_env
   pid_alive dist && die "already running; use ./aurora restart"
   binaries
-  [[ $gateway == 0 || -x "$BIN/aurora-gateway" ]] ||
-    die "no aurora-gateway in bin/$(platform): build it with ./aurora rebuild (needs the sources and Rust)"
+  if [[ $gateway == 1 && ! -x "$BIN/aurora-gateway" ]]; then
+    # A build made without Rust has no gateway binary. Starting without it is
+    # better than refusing to start, now that this is the default path.
+    say "no aurora-gateway in bin/$(platform): starting without it (./aurora rebuild builds it, with Rust)"
+    gateway=0
+  fi
   mkdir -p "$RUN" "$LOCAL/logs" "$DATA" "$ROOT/docs"
+  # The choice, not the fallback above: a restart keeps the gateway off only
+  # where up was told --no-gateway, so a machine that later gains the binary
+  # gets it. A plain up clears the marker.
+  if [[ $chosen == 0 ]]; then : > "$RUN/no_gateway"; else rm -f "$RUN/no_gateway"; fi
   echo "$ENV_FILE" > "$RUN/env_file"
   # Fingerprints of injected credentials in the audit trail are keyed by this.
   [[ -f "$LOCAL/audit.key" ]] || (umask 077; openssl rand -hex 32 > "$LOCAL/audit.key")
@@ -203,8 +217,7 @@ cmd_up() {
   start_dist "$DATA" "$skills_dir" "$LOCAL/logs/dist.log" "$RUN/dist.pid" -docs "$ROOT/docs"
 
   local ui_flags=()
-  if [[ $gateway == 1 ]]; then
-    start_gateway
+  if [[ $gateway == 1 ]] && start_gateway; then
     ui_flags=(-gateway "unix://$GW_SOCK")
   fi
 
@@ -221,6 +234,9 @@ cmd_up() {
 # start_gateway starts the gateway beside aurora-dist, and waits until its API
 # answers. It takes its name from aurora-dist, and keeps its key, peers and
 # log in .local/gateway.
+#
+# It starts by default, so its failure is not fatal: nothing in Aurora depends
+# on it, and up must still work on a machine with no network.
 start_gateway() {
   say "starting the gateway"
   mkdir -p "$GW_STATE"
@@ -229,18 +245,20 @@ start_gateway() {
    echo $! > "$RUN/gateway.pid")
   for _ in $(seq 1 75); do
     request "$GW_SOCK" GET /v1/gateway >/dev/null && return 0
-    pid_alive gateway || { tail -20 "$LOCAL/logs/gateway.log" >&2; die "the gateway exited; log above"; }
+    pid_alive gateway || { say "the gateway exited: starting without it (see $LOCAL/logs/gateway.log)"; return 1; }
     sleep 0.2
   done
-  die "the gateway did not answer; see $LOCAL/logs/gateway.log"
+  say "the gateway did not answer: starting without it (see $LOCAL/logs/gateway.log)"
+  return 1
 }
 
 cmd_restart() {
   # A restart keeps the settings file up was given, unless it names another:
   # Aurora restarting itself (dev-harness) names none.
   [[ -z $ENV_NAMED && -f "$RUN/env_file" ]] && ENV_FILE="$(cat "$RUN/env_file")"
+  # It starts by default; a restart keeps it off only where up was told so.
   local gateway=""
-  pid_alive gateway && gateway=--gateway
+  [[ -f "$RUN/no_gateway" ]] && gateway=--no-gateway
   cmd_down
   cmd_up $gateway
 }
