@@ -36,7 +36,7 @@ Then chat with the agent in the UI, or from the terminal:
 
 | Command | Does |
 | --- | --- |
-| `./aurora up [--gateway]` | start aurora-dist and the debug UI in the background, and open the UI; `--gateway` also starts the [gateway](#other-instances-the-gateway) |
+| `./aurora up [--no-gateway]` | start aurora-dist, the [gateway](#other-instances-the-gateway) and the debug UI in the background, and open the UI; `--no-gateway` leaves the gateway out |
 | `./aurora down`, `restart`, `status` | stop, restart as it was (picks up `.env` changes), show what runs |
 | `./aurora logs [dist\|ui\|gateway]` | follow a log |
 | `./aurora ask [-c] [-p PROGRAM] [-s SKILL,…] [-H] "…"` | run once and print the answer: `-c` continues the last session, `-s` names the skills (default every one), `-H` reads no history |
@@ -73,10 +73,12 @@ skills only to a run you would let change your checkouts.
 
 ## Other instances: the gateway
 
-`./aurora up --gateway` starts aurora-gateway beside aurora-dist: this
-instance gets a key (in `.local/gateway/`), and pairs with other Aurora
-instances (another machine, a phone) by key, wherever they are, over
-[iroh](https://iroh.computer) and n0's public relays. A peer can be granted:
+`./aurora up` starts aurora-gateway beside aurora-dist (`--no-gateway` leaves it
+out): this instance gets a key (in `.local/gateway/`), and pairs with other
+Aurora instances (another machine, a phone) by key, wherever they are, over
+[iroh](https://iroh.computer) and n0's public relays. It admits nothing until
+someone redeems an invite: a key it has not paired with is refused at the
+handshake. A peer can be granted:
 
 - **send**: its sessions are imported here;
 - **fetch**: it fetches sessions from here;
@@ -91,8 +93,9 @@ instances (another machine, a phone) by key, wherever they are, over
 | `./aurora send SESSION PEER`, `fetch PEER [SESSION]` | send a session, or fetch one (without a session: list the peer's) |
 | `./aurora --peer NAME ask "…"` (and `tasks`, `skills`, `api`, `archive`) | run on a peer that granted this instance control |
 
-The debug UI shows **Peers** when the gateway runs, and its header switches
-between this Aurora and a peer that granted it control.
+The debug UI shows **Peers** when the gateway runs: Invite makes a code
+together with the QR image of it, to scan with a phone or paste elsewhere. Its
+header switches between this Aurora and a peer that granted it control.
 
 ## Settings
 
