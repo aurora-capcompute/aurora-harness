@@ -1,7 +1,7 @@
 {
   "version": "0.7.0",
   "platform": "darwin-arm64",
-  "built": "2026-12-11T15:30:20Z",
+  "built": "2026-12-11T15:40:17Z",
   "workspace": true,
   "go": "go1.27.4",
   "rust": "1.100.0",
@@ -27,7 +27,7 @@
       "uncommitted_changes": false
     },
     "aurora-gateway": {
-      "commit": "b72fb7654a320d97f0c491fe2b5ecbe0674281a1",
+      "commit": "be781fcf254fbd3dcff77e211fb37535fe51bbaf",
       "uncommitted_changes": false
     }
   },
