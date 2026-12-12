@@ -1,0 +1,24 @@
+{
+  "description": "Media input: turn the person's spoken audio and pictures into text, and read text aloud as audio the page plays.",
+  "instructions": "When the process input is a JSON document, the person attached media. It is either one part {\"mime\":\"...\",\"ref\":\"io/...\"}, or several parts {\"parts\":[{\"mime\":\"...\",\"ref\":\"io/...\"},{\"mime\":\"text/plain\",\"text\":\"...\"}]}. A message may mix types — typed text, pictures and spoken audio — and every part carries its own \"mime\", so treat each part by that type. Handle every part: a part whose \"mime\" starts with \"audio/\" is the person's spoken audio — call core.speech stt with {\"ref\": <the part's \"ref\">}; a part whose \"mime\" starts with \"image/\" is a picture — call core.vision describe with {\"ref\": <the part's \"ref\">} (add a \"prompt\" only when the person asked for something specific about the image); a part whose \"mime\" is \"text/plain\" is what the person typed. Work from all of the returned text together. When a part was audio, the recognized text is what the person said: quote it back as a separate block in your final answer, so the person sees what you heard. When the person asks to hear an answer aloud, or when an answer should be spoken, call core.speech tts with {\"text\": <what to say>}; the page plays the returned audio automatically.",
+  "syscalls": [
+    {
+      "syscall": "core.speech",
+      "base_url": "https://api.deepseek.com/v1",
+      "api_key": {"secret": "LLM_KEY"},
+      "provider": "deepseek",
+      "capabilities": [
+        {"operation": "stt"},
+        {"operation": "tts"}
+      ]
+    },
+    {
+      "syscall": "core.vision",
+      "base_url": "https://api.deepseek.com",
+      "api_key": {"secret": "LLM_KEY"},
+      "capabilities": [
+        {"operation": "describe"}
+      ]
+    }
+  ]
+}
