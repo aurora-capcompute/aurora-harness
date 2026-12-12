@@ -6,7 +6,6 @@
       "syscall": "core.speech",
       "base_url": "https://api.deepseek.com/v1",
       "api_key": {"secret": "LLM_KEY"},
-      "provider": "deepseek",
       "capabilities": [
         {"operation": "stt"},
         {"operation": "tts"}
