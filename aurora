@@ -3,7 +3,7 @@
 # default set of skills. Clone this repository, put the model's key in .env,
 # and run ./aurora up.
 #
-#   ./aurora [--env FILE] up [--no-gateway]
+#   ./aurora [--env FILE] up [--no-gateway] [--admin]
 #                                  start aurora-dist, the gateway to other Aurora instances
 #                                  and the debug UI, and open the UI; --no-gateway leaves
 #                                  the gateway out
@@ -104,20 +104,25 @@ binaries() {
     die "a binary does not match SHA256SUMS: run git checkout to restore it, or ./aurora rebuild"
 }
 
-# skills assembles the skills directory the server reads: every default skill
-# in skills/, then every skill in the extra directory (skills.local/ unless
-# AURORA_SKILLS_EXTRA says otherwise), which replaces a default of its name.
+# skills links the default skills (skills/) where the server reads them. The
+# person's own (skills.local/ unless AURORA_SKILLS_EXTRA says otherwise) the
+# server reads itself (-skills-local), each replacing a default of its name;
+# it is also where the admin (up --admin) writes.
 skills() {
   local dir="$LOCAL/skills" file
-  rm -rf "$dir"; mkdir -p "$dir"
+  rm -rf "$dir"; mkdir -p "$dir" "$AURORA_SKILLS_EXTRA"
   for file in "$ROOT"/skills/*.json; do ln -s "$file" "$dir/"; done
-  if [[ -d "$AURORA_SKILLS_EXTRA" ]]; then
-    for file in "$AURORA_SKILLS_EXTRA"/*.json; do
-      [[ -e "$file" ]] && ln -sf "$file" "$dir/"
-    done
+  # A release from before -skills-local reads only this directory: the
+  # person's own skills are linked in over the defaults, as they were.
+  if ! skills_local_supported; then
+    for file in "$AURORA_SKILLS_EXTRA"/*.json; do [[ -e "$file" ]] && ln -sf "$file" "$dir/"; done
   fi
   echo "$dir"
 }
+
+# skills_local_supported says whether this aurora-dist reads -skills-local
+# (and so has -admin): releases after 0.8.0 do.
+skills_local_supported() { "$BIN/aurora-dist" -h 2>&1 | grep -q -- -skills-local; }
 
 pid_alive() { [[ -f "$RUN/$1.pid" ]] && kill -0 "$(cat "$RUN/$1.pid")" 2>/dev/null; }
 
@@ -185,13 +190,17 @@ cmd_up() {
   # The gateway starts with Aurora: it refuses every key it has not paired
   # with, and pairing is the invite the Peers page makes. --no-gateway leaves
   # it out, for a machine that must not be dialled at all.
-  local gateway=1 chosen
-  case "${1:-}" in
-    "") ;;
-    --gateway) gateway=1 ;;
-    --no-gateway) gateway=0 ;;
-    *) die "up takes --no-gateway, or nothing: the gateway starts by default" ;;
-  esac
+  # --admin (or AURORA_ADMIN=1 in .env) lets the UI edit skills.local/ from
+  # this machine; never through the gateway.
+  local gateway=1 chosen admin=0 arg
+  for arg in "$@"; do
+    case "$arg" in
+      --gateway) gateway=1 ;;
+      --no-gateway) gateway=0 ;;
+      --admin) admin=1 ;;
+      *) die "up takes --no-gateway and --admin: the gateway starts by default, the admin does not" ;;
+    esac
+  done
   chosen=$gateway
   load_env
   pid_alive dist && die "already running; use ./aurora restart"
@@ -207,6 +216,8 @@ cmd_up() {
   # where up was told --no-gateway, so a machine that later gains the binary
   # gets it. A plain up clears the marker.
   if [[ $chosen == 0 ]]; then : > "$RUN/no_gateway"; else rm -f "$RUN/no_gateway"; fi
+  [[ "${AURORA_ADMIN:-}" == 1 ]] && admin=1
+  if [[ $admin == 1 ]]; then : > "$RUN/admin"; else rm -f "$RUN/admin"; fi
   echo "$ENV_FILE" > "$RUN/env_file"
   # Fingerprints of injected credentials in the audit trail are keyed by this.
   [[ -f "$LOCAL/audit.key" ]] || (umask 077; openssl rand -hex 32 > "$LOCAL/audit.key")
@@ -214,7 +225,14 @@ cmd_up() {
   local skills_dir; skills_dir="$(skills)"
 
   say "starting aurora-dist (socket $SOCK)"
-  start_dist "$DATA" "$skills_dir" "$LOCAL/logs/dist.log" "$RUN/dist.pid" -docs "$ROOT/docs"
+  local dist_flags=(-docs "$ROOT/docs")
+  if skills_local_supported; then
+    dist_flags+=(-skills-local "$AURORA_SKILLS_EXTRA")
+    [[ $admin == 1 ]] && dist_flags+=(-admin)
+  elif [[ $admin == 1 ]]; then
+    die "this release of aurora-dist has no admin: ./aurora rebuild, or up without --admin"
+  fi
+  start_dist "$DATA" "$skills_dir" "$LOCAL/logs/dist.log" "$RUN/dist.pid" "${dist_flags[@]}"
 
   local ui_flags=()
   if [[ $gateway == 1 ]] && start_gateway; then
@@ -227,7 +245,7 @@ cmd_up() {
    echo $! > "$RUN/ui.pid")
   sleep 0.5; pid_alive ui || { tail -20 "$LOCAL/logs/ui.log" >&2; die "the debug UI exited; log above"; }
 
-  say "up $(cat "$ROOT/VERSION"): skills: $(ls "$skills_dir" | sed 's/\.json//' | tr '\n' ' ')"
+  say "up $(cat "$ROOT/VERSION")$([[ $admin == 1 ]] && echo ", admin on"): skills: $(ls "$skills_dir" "$AURORA_SKILLS_EXTRA" | grep '\.json$' | sed 's/\.json//' | sort -u | tr '\n' ' ')"
   [[ "${AURORA_NO_OPEN:-}" == 1 ]] || open "http://$AURORA_UI_ADDR" 2>/dev/null || true
 }
 
@@ -257,10 +275,11 @@ cmd_restart() {
   # Aurora restarting itself (dev-harness) names none.
   [[ -z $ENV_NAMED && -f "$RUN/env_file" ]] && ENV_FILE="$(cat "$RUN/env_file")"
   # It starts by default; a restart keeps it off only where up was told so.
-  local gateway=""
-  [[ -f "$RUN/no_gateway" ]] && gateway=--no-gateway
+  local flags=()
+  [[ -f "$RUN/no_gateway" ]] && flags+=(--no-gateway)
+  [[ -f "$RUN/admin" ]] && flags+=(--admin)
   cmd_down
-  cmd_up $gateway
+  cmd_up ${flags[@]+"${flags[@]}"}
 }
 
 cmd_down() {
