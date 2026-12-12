@@ -111,9 +111,10 @@ how to use them. Every process gets every skill unless it names some.
 
 | Skill | Grants |
 | --- | --- |
-| `model` | the model: DeepSeek's `deepseek-flash` (hidden from the agent's tools), with strict tool calls, so the model's arguments always fit each tool's schema (DeepSeek serves them at its beta endpoint) |
+| `model` | the model: DeepSeek's `deepseek-v4-pro` (hidden from the agent's tools), with strict tool calls, so the model's arguments always fit each tool's schema (DeepSeek serves them at its beta endpoint) |
 | `web` | `GET` on any public web page or API |
 | `browser` | a real Firefox in a window: pages, snapshots, clicks, fields and keys; it hands the browser to you to sign in ([The browser](#the-browser)) |
+| `speech` | voice and pictures: what you say (a recording, or a dropped audio file) becomes text with `core.speech`, a dropped picture is described with `core.vision`, and an answer can be read aloud; DeepSeek's, with the same key |
 | `memory` | the session's scratch memory, where large results are saved |
 | `docs` | the Markdown documents in `docs/`, and saving a lesson there (a person approves each) |
 | `gate` | asking a person to approve before going on |
