@@ -36,7 +36,7 @@ Then chat with the agent in the UI, or from the terminal:
 
 | Command | Does |
 | --- | --- |
-| `./aurora up [--no-gateway]` | start aurora-dist, the [gateway](#other-instances-the-gateway) and the debug UI in the background, and open the UI; `--no-gateway` leaves the gateway out |
+| `./aurora up [--no-gateway] [--admin]` | start aurora-dist, the [gateway](#other-instances-the-gateway) and the debug UI in the background, and open the UI; `--no-gateway` leaves the gateway out; `--admin` (or `AURORA_ADMIN=1` in `.env`) lets the UI edit `skills.local/` from this machine, never through the gateway, and a restart keeps it |
 | `./aurora down`, `restart`, `status` | stop, restart as it was (picks up `.env` changes), show what runs |
 | `./aurora logs [dist\|ui\|gateway]` | follow a log |
 | `./aurora ask [-c] [-p PROGRAM] [-s SKILL,…] [-H] "…"` | run once and print the answer: `-c` continues the last session, `-s` names the skills (default every one), `-H` reads no history |
