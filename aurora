@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Aurora, ready to run: prebuilt aurora-dist, debug UI and agent, with a
+# Aurora, ready to run: prebuilt aurora-dist, UI and agent, with a
 # default set of skills. Clone this repository, put the model's key in .env,
 # and run ./aurora up.
 #
 #   ./aurora [--env FILE] up [--no-gateway] [--admin]
 #                                  start aurora-dist, the gateway to other Aurora instances
-#                                  and the debug UI, and open the UI; --no-gateway leaves
+#                                  and the UI, and open the UI; --no-gateway leaves
 #                                  the gateway out
 #   ./aurora down                  stop them
 #   ./aurora restart               down, then up as it was (picks up .env changes; skill
@@ -64,7 +64,7 @@ GW_STATE="$LOCAL/gateway"
 GW_SOCK="$GW_STATE/gateway.sock"
 PEER=""
 PROGRAMS="$ROOT/programs"
-SOURCES=(capcompute aurora-capcompute aurora-dist aurora-brains aurora-debug-ui aurora-gateway)
+SOURCES=(capcompute aurora-capcompute aurora-dist aurora-brains aurora-ui aurora-gateway)
 
 say()  { printf '\033[1;36m›\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; exit 1; }
@@ -98,7 +98,7 @@ load_env() {
 # binaries checks that this machine has binaries and that they are the ones
 # released: SHA256SUMS lists every binary and program file.
 binaries() {
-  [[ -x "$BIN/aurora-dist" && -x "$BIN/aurora-debug-ui" ]] ||
+  [[ -x "$BIN/aurora-dist" && -x "$(ui_bin)" ]] ||
     die "no binaries for $(platform) in bin/: build them with ./aurora rebuild (needs the sources, Go and Rust)"
   (cd "$ROOT" && grep -E " (bin/$(platform)|programs)/" SHA256SUMS | shasum -a 256 -c --quiet -) ||
     die "a binary does not match SHA256SUMS: run git checkout to restore it, or ./aurora rebuild"
@@ -123,6 +123,10 @@ skills() {
 # skills_local_supported says whether this aurora-dist reads -skills-local
 # (and so has -admin): releases after 0.8.0 do.
 skills_local_supported() { "$BIN/aurora-dist" -h 2>&1 | grep -q -- -skills-local; }
+
+# ui_bin is the UI's binary: aurora-ui, or aurora-debug-ui in a release from
+# before the rename (0.8.0).
+ui_bin() { if [[ -x "$BIN/aurora-ui" ]]; then echo "$BIN/aurora-ui"; else echo "$BIN/aurora-debug-ui"; fi; }
 
 pid_alive() { [[ -f "$RUN/$1.pid" ]] && kill -0 "$(cat "$RUN/$1.pid")" 2>/dev/null; }
 
@@ -239,11 +243,11 @@ cmd_up() {
     ui_flags=(-gateway "unix://$GW_SOCK")
   fi
 
-  say "starting the debug UI on http://$AURORA_UI_ADDR"
+  say "starting the UI on http://$AURORA_UI_ADDR"
   (cd "$LOCAL" || exit 1
-   nohup "$BIN/aurora-debug-ui" -dist "unix://$SOCK" -addr "$AURORA_UI_ADDR" ${ui_flags[@]+"${ui_flags[@]}"} >>"$LOCAL/logs/ui.log" 2>&1 &
+   nohup "$(ui_bin)" -dist "unix://$SOCK" -addr "$AURORA_UI_ADDR" ${ui_flags[@]+"${ui_flags[@]}"} >>"$LOCAL/logs/ui.log" 2>&1 &
    echo $! > "$RUN/ui.pid")
-  sleep 0.5; pid_alive ui || { tail -20 "$LOCAL/logs/ui.log" >&2; die "the debug UI exited; log above"; }
+  sleep 0.5; pid_alive ui || { tail -20 "$LOCAL/logs/ui.log" >&2; die "the UI exited; log above"; }
 
   say "up $(cat "$ROOT/VERSION")$([[ $admin == 1 ]] && echo ", admin on"): skills: $(ls "$skills_dir" "$AURORA_SKILLS_EXTRA" | grep '\.json$' | sed 's/\.json//' | sort -u | tr '\n' ' ')"
   [[ "${AURORA_NO_OPEN:-}" == 1 ]] || open "http://$AURORA_UI_ADDR" 2>/dev/null || true
@@ -347,7 +351,7 @@ print(json.dumps(b))' "$input" "$program" "$skills" "$history")"
     status="$(json 'd["status"]' <<<"$snap")"
     if [[ "$status" != "$last" ]]; then
       say "$status"
-      [[ "$status" == waiting_for_task ]] && say "waiting for a timer or an approval: decide in the debug UI (http://${AURORA_UI_ADDR:-127.0.0.1:8090}) or with ./aurora tasks"
+      [[ "$status" == waiting_for_task ]] && say "waiting for a timer or an approval: decide in the UI (http://${AURORA_UI_ADDR:-127.0.0.1:8090}) or with ./aurora tasks"
       last="$status"
     fi
     case "$status" in
@@ -521,9 +525,10 @@ cmd_rebuild() {
   mkdir -p "$PROGRAMS" "$BIN" "$LOCAL"
   cp "$src/aurora-brains/programs/agent/dist/agent.wasm" "$src/aurora-brains/programs/agent/dist/agent.json" "$PROGRAMS/"
 
-  say "building aurora-dist and aurora-debug-ui for $(platform)"
+  say "building aurora-dist and aurora-ui for $(platform)"
   (cd "$src/aurora-dist" && go build -trimpath -ldflags "-s -w" -o "$BIN/aurora-dist" ./cmd/aurora-dist)
-  (cd "$src/aurora-debug-ui" && go build -trimpath -ldflags "-s -w" -o "$BIN/aurora-debug-ui" .)
+  (cd "$src/aurora-ui" && go build -trimpath -ldflags "-s -w" -o "$BIN/aurora-ui" .)
+  rm -f "$BIN/aurora-debug-ui" # the name before the rename
 
   # The gateway is the one Rust binary (iroh): cargo builds it from its crate.
   # Rust keeps source paths for its panic messages, so they are remapped as

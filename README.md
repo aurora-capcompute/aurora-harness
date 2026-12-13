@@ -20,7 +20,7 @@ git clone https://github.com/aurora-capcompute/aurora-harness.git
 cd aurora-harness
 ./aurora check        # a self-test with a fake model: no key needed
 ./aurora up           # the first run creates .env: put your DeepSeek key in it
-./aurora up           # starts the server and opens the debug UI at http://127.0.0.1:8090
+./aurora up           # starts the server and opens the UI at http://127.0.0.1:8090
 ```
 
 Then chat with the agent in the UI, or from the terminal:
@@ -36,11 +36,11 @@ Then chat with the agent in the UI, or from the terminal:
 
 | Command | Does |
 | --- | --- |
-| `./aurora up [--no-gateway] [--admin]` | start aurora-dist, the [gateway](#other-instances-the-gateway) and the debug UI in the background, and open the UI; `--no-gateway` leaves the gateway out; `--admin` (or `AURORA_ADMIN=1` in `.env`) lets the UI edit `skills.local/` from this machine, never through the gateway, and a restart keeps it |
+| `./aurora up [--no-gateway] [--admin]` | start aurora-dist, the [gateway](#other-instances-the-gateway) and the UI in the background, and open the UI; `--no-gateway` leaves the gateway out; `--admin` (or `AURORA_ADMIN=1` in `.env`) lets the UI edit `skills.local/` from this machine, never through the gateway, and a restart keeps it |
 | `./aurora down`, `restart`, `status` | stop, restart as it was (picks up `.env` changes), show what runs |
 | `./aurora logs [dist\|ui\|gateway]` | follow a log |
 | `./aurora ask [-c] [-p PROGRAM] [-s SKILL,…] [-H] "…"` | run once and print the answer: `-c` continues the last session, `-s` names the skills (default every one), `-H` reads no history |
-| `./aurora steer "…"` | tell the last session's running agent something: it reads it before its next step (in the debug UI, Send becomes Steer while a run works) |
+| `./aurora steer "…"` | tell the last session's running agent something: it reads it before its next step (in the UI, Send becomes Steer while a run works) |
 | `./aurora skills`, `tasks` | list the skills, or the calls waiting for approval |
 | `./aurora archive SESSION…`, `archive --idle 30d`, `unarchive SESSION…` | archive sessions that run nothing (by id or name; `--idle`: every one idle that many days): compressed, out of memory and read-only until unarchived, as they were |
 | `./aurora api METHOD PATH [JSON]` | a raw call to the `/v1` API |
@@ -93,7 +93,7 @@ handshake. A peer can be granted:
 | `./aurora send SESSION PEER`, `fetch PEER [SESSION]` | send a session, or fetch one (without a session: list the peer's) |
 | `./aurora --peer NAME ask "…"` (and `tasks`, `skills`, `api`, `archive`) | run on a peer that granted this instance control |
 
-The debug UI shows **Peers** when the gateway runs: Invite makes a code
+The UI shows **Peers** when the gateway runs: Invite makes a code
 together with the QR image of it, to scan with a phone or paste elsewhere. Its
 header switches between this Aurora and a peer that granted it control.
 
@@ -123,7 +123,7 @@ how to use them. Every process gets every skill unless it names some.
 **Your own skills** go in `skills.local/` (or the directory `AURORA_SKILLS_EXTRA`
 names): each `<name>.json` there is added, and replaces a default of the same
 name, so `skills.local/model.json` changes the model. Aurora reads skills when
-it starts: restart it (`./aurora restart`) after an edit. The debug UI's **Skill
+it starts: restart it (`./aurora restart`) after an edit. The UI's **Skill
 builder** draws a skill from what the server's drivers serve, and checks it as
 you write.
 
@@ -217,7 +217,7 @@ installs or at `$AURORA_FIREFOX`.
 ## Safety
 
 - Everything listens on this machine only: aurora-dist on a Unix socket
-  (`.local/data/aurora.sock`), the debug UI on `127.0.0.1`. Whoever can reach
+  (`.local/data/aurora.sock`), the UI on `127.0.0.1`. Whoever can reach
   them is the operator: there is no login.
 - The agent has no ambient access: it can do only what the skills grant. The
   default `web` skill reads; nothing in the defaults writes outside Aurora
@@ -228,13 +228,13 @@ installs or at `$AURORA_FIREFOX`.
 
 `./aurora rebuild` builds `bin/<os>-<arch>/` and `programs/` for this machine
 from the sources, cloned next to this repository (or in `--src DIR`):
-capcompute, aurora-capcompute, aurora-dist, aurora-brains, aurora-debug-ui and
+capcompute, aurora-capcompute, aurora-dist, aurora-brains, aurora-ui and
 aurora-gateway. It needs Go, Rust (rustup, with the `wasm32-wasip1` target) and
 the Xcode Command Line Tools. Each Go module builds at its own `go.mod` pins,
 as a release does; `--workspace` builds the sources' `go.work` instead.
 
 The gateway is the one Rust binary: `cargo build --release` in `aurora-gateway/`
-puts `aurora-gateway` beside aurora-dist and the debug UI. Rebuild writes
+puts `aurora-gateway` beside aurora-dist and the UI. Rebuild writes
 `BUILD.json` (what each binary was built from, the gateway's commit included)
 and `SHA256SUMS`, which `./aurora up` checks.
 
