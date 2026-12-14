@@ -1,12 +1,11 @@
 {
-  "description": "The model that runs the agent: DeepSeek",
+  "description": "The model: DeepSeek, one connection for the agent's own model (deepseek-flash), the model it consults (deepseek-v4-pro), speech and pictures",
   "instructions": "",
   "drivers": [
     {
       "name": "model",
       "driver": "core.openaiApi",
-      "version": "1.0",
-      "hidden": true,
+      "version": "1.1",
       "rerun_unfinished": true,
       "settings": {
         "base_url": "https://api.deepseek.com/beta",
@@ -15,11 +14,27 @@
           "secret": "LLM_KEY"
         },
         "default_model": "deepseek-flash",
-        "provider": "deepseek"
+        "provider": "deepseek",
+        "allowed_models": [
+          "deepseek-flash",
+          "deepseek-v4-pro"
+        ]
       },
       "syscalls": [
         {
           "name": "chat"
+        },
+        {
+          "name": "ask"
+        },
+        {
+          "name": "stt"
+        },
+        {
+          "name": "tts"
+        },
+        {
+          "name": "describe"
         }
       ]
     }
