@@ -16,9 +16,9 @@ It answers the agent deterministically from the last user message:
   - contains "page" or "table": saves an artifact (artifacts__save): an HTML
                          page "demo page", or a CSV "demo table", which saying it
                          again saves as a new version, and answers with its link
-  - contains "advice":   asks the advisor (advisor__ask), then answers with what it
-                         said; as the advisor (the last message casts it as one), it
-                         answers how many messages it read
+  - contains "advice":   asks the stronger model (model__ask), then answers with what
+                         it said; as the one asked (its prompt ends with the agent's
+                         question), it answers how many messages it read
   - anything else:       reasoning + a short Markdown answer
 Point a test instance's model.json skill at it: base_url http://127.0.0.1:18999/v1 with
 allow_insecure_http, provider deepseek, default_model deepseek-fake, any key
@@ -91,8 +91,8 @@ def reply(body):
     text = str(user).lower()
     # The advisor reads the agent's whole conversation: it is answered before
     # any word in it picks a mode.
-    if "You are now this agent's advisor" in str(user):
-        return {"role": "assistant", "content": "Advisor: I read %d messages; check the plan twice." % len(messages)}
+    if "The agent asks you:" in str(user):
+        return {"role": "assistant", "content": "Advisor: I read %d messages; check the plan twice." % str(user).count("\n### ")}
     if "abort" in text:
         last = messages[-1] if messages else {}
         tool = last.get("name") if last.get("role") == "tool" else None
@@ -108,7 +108,7 @@ def reply(body):
     if "advice" in text:
         last = messages[-1] if messages else {}
         if last.get("role") != "tool":
-            return call("advisor__ask", {"question": "Is my plan sound?"})
+            return call("model__ask", {"question": "Is my plan sound?", "model": "deepseek-v4-pro"})
         return {"role": "assistant", "reasoning_content": "The advisor answered.", "content": "The advisor said: " + str(last.get("content"))[:300]}
     if "page" in text or "table" in text:
         return artifact(text, messages)

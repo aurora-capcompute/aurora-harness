@@ -114,12 +114,12 @@ skill unless it names some.
 
 | Skill | Grants |
 | --- | --- |
-| `model` | the model the agent runs on: DeepSeek's `deepseek-flash`, fast and cheap (hidden from the agent's tools), with strict tool calls, so the model's arguments always fit each tool's schema (DeepSeek serves them at its beta endpoint) |
+| `model` | DeepSeek, one connection: the model the agent runs on (`deepseek-flash`, strict tool calls, at its beta endpoint), the one it consults (`deepseek-v4-pro`, `model__ask`), speech (`stt`, `tts`) and pictures (`describe`) |
 | `web` | `GET` on any public web page or API |
 | `browser` | a real Firefox in a window: pages, snapshots, clicks, fields and keys; it hands the browser to you to sign in ([The browser](#the-browser)) |
-| `speech` | voice and pictures: what you say (a recording, or a dropped audio file) becomes text with `core.speech`, a dropped picture is described with `core.vision`, and an answer can be read aloud; DeepSeek's, with the same key |
+| `speech` | voice and pictures: what you say (a recording, or a dropped audio file) becomes text with the model's `stt`, a dropped picture is described with its `describe`, and an answer can be read aloud; DeepSeek's, with the same key |
 | `memory` | the session's scratch memory, where large results are saved |
-| `advisor` | a stronger model the agent consults on a hard step (an instance of `core.openaiApi`, DeepSeek's `deepseek-v4-pro`): its `advisor__ask` tool sends it the conversation so far and a question; the same key |
+| `advisor` | a stronger model the agent consults on a hard step: `model__ask` with DeepSeek's `deepseek-v4-pro`, which reads the conversation so far and the agent's question (instructions only: the `model` skill grants it) |
 | `artifacts` | files the agent makes for you (an HTML page, a document, data, an SVG picture): shown small in the chat and full screen on a click, with every version in the session's Artifacts |
 | `docs` | the Markdown documents in `docs/`, and saving a lesson there (a person approves each) |
 | `gate` | asking a person to approve before going on |
