@@ -186,7 +186,9 @@ start_dist() { # DATA SKILLS LOG PIDFILE [extra flags…]
    nohup "$BIN/aurora-dist" -data "$data" -programs "$PROGRAMS" -skills "$skills_dir" "$@" >>"$log" 2>&1 &
    echo $! > "$pidfile")
   local sock="$data/aurora.sock"
-  for _ in $(seq 1 75); do
+  # A server with many sessions restores them before it serves: up to a
+  # minute.
+  for _ in $(seq 1 300); do
     healthy "$sock" && return 0
     kill -0 "$(cat "$pidfile")" 2>/dev/null || { tail -20 "$log" >&2; die "aurora-dist exited; log above"; }
     sleep 0.2
