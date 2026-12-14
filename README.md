@@ -274,6 +274,13 @@ no migration: a session's `scratch.jsonl` from an earlier release is not read
 (it stays on disk). The agent speaks ABI 5, so a run that was unfinished
 forks into the new world on the first `up`.
 
+From 0.10.0, skills are versions: every version is kept by its hash in
+`.local/data/skills/`, a pin makes one the default of its name, and a name with
+no pin follows the release. `skills.local/` is read once per change: a new or
+changed file is stored and pinned. The admin is on by default (`up --no-admin`
+leaves it out), and an edit there applies at once, with no restart. Running
+processes keep the skill versions they started with.
+
 ## License
 
 Apache 2.0: see `LICENSE` and `NOTICE`.
