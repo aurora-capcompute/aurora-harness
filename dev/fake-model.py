@@ -13,6 +13,9 @@ It answers the agent deterministically from the last user message:
   - contains "skill":    proposes a skill (core_skills__propose) that reads
                          example.org, asks for it (core_skills__request_allow), and
                          once allowed answers with the tools it has
+  - contains "page" or "table": saves an artifact (core_artifacts__save): an HTML
+                         page "demo page", or a CSV "demo table", which saying it
+                         again saves as a new version, and answers with its link
   - anything else:       reasoning + a short Markdown answer
 Point a test instance's model.json skill at it: base_url http://127.0.0.1:18999/v1 with
 allow_insecure_http, provider deepseek, default_model deepseek-fake, any key
@@ -51,6 +54,34 @@ def call(name, args):
             "tool_calls": [{"id": "call_" + name, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}]}
 
 
+PAGE = """<!doctype html><html><head><style>
+body { margin: 0; font: 16px system-ui; background: linear-gradient(160deg, #0b1d3a, #1f6f78); color: #fff; min-height: 100vh; display: grid; place-items: center; }
+.card { padding: 32px 40px; border-radius: 16px; background: rgba(255,255,255,.12); text-align: center; }
+button { font: inherit; padding: 8px 18px; border-radius: 8px; border: 0; cursor: pointer; }
+</style></head><body><div class="card"><h1>Demo page</h1><p>Asked: %s</p>
+<p>Clicked <b id="n">0</b> times</p><button onclick="n.textContent = +n.textContent + 1">Click</button></div></body></html>"""
+
+
+def artifact(text, messages):
+    last = messages[-1] if messages else {}
+    if last.get("role") != "tool":
+        if "table" in text:
+            return call("core_artifacts__save", {"name": "demo table", "type": "csv",
+                                                 "content": 'city,people,note\nTbilisi,1200000,"capital, on the Kura"\nBatumi,170000,sea\n'})
+        return call("core_artifacts__save", {"name": "demo page", "type": "html", "content": PAGE % text[-60:].replace("<", "&lt;")})
+    try:
+        content = json.loads(last.get("content") or "{}").get("content", {})
+        ref = content.get("ref") or content.get("value", {}).get("ref", "")
+        version = content.get("version") or content.get("value", {}).get("version", 0)
+    except (ValueError, AttributeError):
+        ref, version = "", 0
+    if not ref:
+        return {"role": "assistant", "content": "The file was not saved: " + str(last.get("content"))[:300]}
+    title = "Demo table" if "table" in text else "Demo page"
+    return {"role": "assistant", "reasoning_content": "Saved; linking it.",
+            "content": "Here it is, version %s:\n\n[%s](artifact:%s)\n\nOpen it to see it full size." % (version, title, ref)}
+
+
 def reply(body):
     messages = body.get("messages", [])
     user = next((m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), "")
@@ -67,6 +98,8 @@ def reply(body):
             return call("sys_abort", {"reason": "the page did not settle it; running the section again"})
         ABORTS["count"] = 0
         return {"role": "assistant", "reasoning_content": "Third time; answering.", "content": "Answered after the section ran **three** times."}
+    if "page" in text or "table" in text:
+        return artifact(text, messages)
     if "skill" in text:
         last = messages[-1] if messages else {}
         if last.get("role") != "tool":

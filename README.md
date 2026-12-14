@@ -116,6 +116,7 @@ how to use them. Every process gets every skill unless it names some.
 | `browser` | a real Firefox in a window: pages, snapshots, clicks, fields and keys; it hands the browser to you to sign in ([The browser](#the-browser)) |
 | `speech` | voice and pictures: what you say (a recording, or a dropped audio file) becomes text with `core.speech`, a dropped picture is described with `core.vision`, and an answer can be read aloud; DeepSeek's, with the same key |
 | `memory` | the session's scratch memory, where large results are saved |
+| `artifacts` | files the agent makes for you (an HTML page, a document, data, an SVG picture): shown small in the chat and full screen on a click, with every version in the session's Artifacts |
 | `docs` | the Markdown documents in `docs/`, and saving a lesson there (a person approves each) |
 | `gate` | asking a person to approve before going on |
 | `skill-writer` | writing a skill when none fits, and asking you to allow it (`core.skills`) |
