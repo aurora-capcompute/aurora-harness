@@ -1,17 +1,21 @@
 {
   "description": "Read and edit the code of __NAME__ (__PROJECT__) by its symbols, through Serena and language servers",
   "instructions": "These tools serve the project __NAME__, at __PROJECT__, and only it: paths are relative to it. You can read and change any file in it: create, overwrite and edit files, and rename and delete symbols. Before changing code, read the project's guide for agents (AGENTS.md or CLAUDE.md) and the README of what you change, if there are any. Work by symbols: get_symbols_overview of a file, then find_symbol for what you need (with its body only when you need it), then find_referencing_symbols before you change a symbol. Use search_for_pattern for text that is not a symbol, and read_file only for what symbols do not cover. Edit with replace_symbol_body, insert_after_symbol and insert_before_symbol; use replace_content for a few lines and rename_symbol to rename across files. Your edits apply at once, with no one asked: keep each one small and focused, and change only what the task needs. After an edit, call get_diagnostics_for_file on the file and fix what it reports. You cannot run commands or tests: end with the exact commands a person should run to check the change. Fold your context after each finished part: a change across files takes many turns.",
-  "syscalls": [
+  "drivers": [
     {
-      "syscall": "core.mcp.__SERVER__",
-      "url": "__URL__",
-      "timeout_ms": 300000,
-      "max_response_bytes": 1048576,
-      "keep_alive_ms": 1800000,
-      "require_approval": false,
-      "capabilities": [
+      "name": "__SERVER__",
+      "driver": "core.mcp",
+      "version": "1.0",
+      "settings": {
+        "url": "__URL__",
+        "timeout_ms": 300000,
+        "max_response_bytes": 1048576,
+        "keep_alive_ms": 1800000,
+        "require_approval": false
+      },
+      "syscalls": [
         {
-          "operation": "create_text_file",
+          "name": "create_text_file",
           "tool": "create_text_file",
           "description": "Write a new file or overwrite an existing file with the given content. Returns a message indicating success or failure.",
           "input_schema": {
@@ -43,9 +47,9 @@
           "require_approval": false
         },
         {
-          "operation": "replace_content",
+          "name": "replace_content",
           "tool": "replace_content",
-          "description": "Replaces one or more occurrences of a given pattern in a file with new content.\n\nVERY IMPORTANT: The \"regex\" mode allows very large sections of code to be replaced WITHOUT\nquoting them fully: use a needle of the form \"beginning.*?end-of-text-to-be-replaced\" with\nwildcards instead of pasting the exact original text \u2014 shorter, cheaper, and you cannot make\nmistakes, because an ambiguous match returns an error you can refine, so wildcards are safe.\nPrefer regex mode with suitable wildcards for long multi-line replacements; use the\nsymbol-level editors when replacing a whole method/class.",
+          "description": "Replaces one or more occurrences of a given pattern in a file with new content.\n\nVERY IMPORTANT: The \"regex\" mode allows very large sections of code to be replaced WITHOUT\nquoting them fully: use a needle of the form \"beginning.*?end-of-text-to-be-replaced\" with\nwildcards instead of pasting the exact original text — shorter, cheaper, and you cannot make\nmistakes, because an ambiguous match returns an error you can refine, so wildcards are safe.\nPrefer regex mode with suitable wildcards for long multi-line replacements; use the\nsymbol-level editors when replacing a whole method/class.",
           "input_schema": {
             "properties": {
               "allow_multiple_occurrences": {
@@ -97,7 +101,7 @@
           "require_approval": false
         },
         {
-          "operation": "replace_in_files",
+          "name": "replace_in_files",
           "tool": "replace_in_files",
           "description": "Replaces occurrences of a pattern across multiple files in ONE call.\n\nThis is the preferred tool for repeated small edits (renames, import swaps, annotation changes,\npath prefixes) spanning several files or many places in one file: one call with a SHORT pattern\nreplaces many single-file replacements with long disambiguating needles.\n\nRecommended protocol whenever there is ANY risk of unintended replacements:\n1. Call with dry_run=True: every prospective change is returned as a minimal line diff with an\n   occurrence id; nothing is modified.\n2. Call again with dry_run=False, passing the ids you want in occurrence_ids (omit it to apply\n   all). You pick the desired replacements from the list - no counting, no needle-crafting.\n\nFor clearly unambiguous bulk replacements you may skip the dry run; pass expected_count as a\nguard. If the actual number of matches differs, NOTHING is changed and the diff list is\nreturned, so a failed guard costs one call and gives you the dry-run output to select from. Returns in a dry run, the prospective changes; otherwise a summary of the applied replacements.",
           "input_schema": {
@@ -191,7 +195,7 @@
           "require_approval": false
         },
         {
-          "operation": "replace_symbol_body",
+          "name": "replace_symbol_body",
           "tool": "replace_symbol_body",
           "description": "Replaces the body of the given symbol.\n\nIMPORTANT: Only replace symbol bodies if you have previously made a retrieval with include_body=True and thus know what\nconstitutes the body!.",
           "input_schema": {
@@ -229,7 +233,7 @@
           "require_approval": false
         },
         {
-          "operation": "insert_after_symbol",
+          "name": "insert_after_symbol",
           "tool": "insert_after_symbol",
           "description": "Use this to insert code after a class/method/function definition.\nDon't use to insert after assignments (constants, fields).",
           "input_schema": {
@@ -267,7 +271,7 @@
           "require_approval": false
         },
         {
-          "operation": "insert_before_symbol",
+          "name": "insert_before_symbol",
           "tool": "insert_before_symbol",
           "description": "Inserts the given content before the beginning of the definition of the given symbol (via the symbol's location).\nA typical use case is to insert a new class, function, method, field or variable assignment; or\na new import statement before the first symbol in the file.",
           "input_schema": {
@@ -305,7 +309,7 @@
           "require_approval": false
         },
         {
-          "operation": "read_file",
+          "name": "read_file",
           "tool": "read_file",
           "description": "Reads the given file or a chunk of it. Returns the full text of the file at the given relative path.",
           "input_schema": {
@@ -356,7 +360,7 @@
           "require_approval": false
         },
         {
-          "operation": "list_dir",
+          "name": "list_dir",
           "tool": "list_dir",
           "description": "Lists files and directories in the given directory (optionally with recursion). Returns a JSON object with the names of directories and files within the given directory.",
           "input_schema": {
@@ -400,7 +404,7 @@
           "require_approval": false
         },
         {
-          "operation": "find_file",
+          "name": "find_file",
           "tool": "find_file",
           "description": "Finds files matching the given file mask within the given relative path. Returns a JSON object with the list of matching files.",
           "input_schema": {
@@ -438,7 +442,7 @@
           "require_approval": false
         },
         {
-          "operation": "search_for_pattern",
+          "name": "search_for_pattern",
           "tool": "search_for_pattern",
           "description": "Searches for a regex pattern across project files, returning whole matched lines (plus optional context).\nPrefer symbolic operations if you know which symbols you are looking for!. Returns A mapping from file paths to matched consecutive lines (0-based line numbers).",
           "input_schema": {
@@ -518,7 +522,7 @@
           "require_approval": false
         },
         {
-          "operation": "get_symbols_overview",
+          "name": "get_symbols_overview",
           "tool": "get_symbols_overview",
           "description": "Use this tool to get a high-level understanding of the code symbols in a file.\nThis should be the first tool to call when you want to understand a new file, unless you already know\nwhat you are looking for. Returns a JSON object containing symbols grouped by kind in a compact format.",
           "input_schema": {
@@ -556,7 +560,7 @@
           "require_approval": false
         },
         {
-          "operation": "find_symbol",
+          "name": "find_symbol",
           "tool": "find_symbol",
           "description": "Finds symbols and code entities (classes, methods, etc.) based on the given name path pattern.\nThe returned symbol information can be used for edits or further queries.\nSpecify `depth > 0` to also retrieve children/descendants (e.g., methods of a class).\n\nA name path is a path in the symbol tree *within a source file*.\nFor example, the method `my_method` defined in class `MyClass` would have the name path `MyClass/my_method`.\nIf a symbol is overloaded (e.g., in Java), a 0-based index is appended (e.g. \"MyClass/my_method[0]\") to\nuniquely identify it.\n\nTo search for a symbol, you provide a name path pattern that is used to match against name paths.\nIt can be\n * a simple name (e.g. \"method\"), which will match any symbol with that name\n * a relative path like \"class/method\", which will match any symbol with that name path suffix\n * an absolute name path \"/class/method\" (absolute name path), which requires an exact match of the full name path within the source file.\nAppend an index `[i]` to match a specific overload only, e.g. \"MyClass/my_method[1]\". Returns symbols (with locations) matching the name.",
           "input_schema": {
@@ -642,7 +646,7 @@
           "require_approval": false
         },
         {
-          "operation": "find_referencing_symbols",
+          "name": "find_referencing_symbols",
           "tool": "find_referencing_symbols",
           "description": "Finds references to the symbol at the given `name_path`. The result will contain metadata about the referencing symbols\nas well as a short code snippet around the reference. Returns a list of JSON objects with the symbols referencing the requested symbol.",
           "input_schema": {
@@ -698,7 +702,7 @@
           "require_approval": false
         },
         {
-          "operation": "find_implementations",
+          "name": "find_implementations",
           "tool": "find_implementations",
           "description": "Finds implementations of the symbol at the given `name_path`. Returns a list of JSON objects with the symbols implementing the requested symbol.",
           "input_schema": {
@@ -760,7 +764,7 @@
           "require_approval": false
         },
         {
-          "operation": "find_declaration",
+          "name": "find_declaration",
           "tool": "find_declaration",
           "description": "Finds the declaration of a symbol.",
           "input_schema": {
@@ -817,7 +821,7 @@
           "require_approval": false
         },
         {
-          "operation": "get_diagnostics_for_file",
+          "name": "get_diagnostics_for_file",
           "tool": "get_diagnostics_for_file",
           "description": "Gets diagnostics for a file. Diagnostics are grouped as `relative_path -> severity -> name_path -> diagnostics_results`.\nIf a diagnostic cannot be mapped to a symbol, it is grouped under the special name path `<file>`. Returns grouped diagnostics for the requested file.",
           "input_schema": {
@@ -867,7 +871,7 @@
           "require_approval": false
         },
         {
-          "operation": "rename_symbol",
+          "name": "rename_symbol",
           "tool": "rename_symbol",
           "description": "Renames the symbol with the given `name_path` to `new_name` throughout the entire codebase.\nNote: for languages with method overloading, like Java, name_path may have to include a method's\nsignature to uniquely identify a method. Returns result summary indicating success or failure.",
           "input_schema": {
@@ -905,7 +909,7 @@
           "require_approval": false
         },
         {
-          "operation": "safe_delete_symbol",
+          "name": "safe_delete_symbol",
           "tool": "safe_delete_symbol",
           "description": "Deletes the symbol if it is safe to do so (i.e., if there are no references to it)\nor returns a list of references to it.",
           "input_schema": {

@@ -500,9 +500,9 @@ cmd_check() {
   skills_dir="$dir/skills"; mkdir -p "$skills_dir"
   for file in "$ROOT"/skills/*.json; do [[ $(basename "$file") == model.json ]] || ln -s "$file" "$skills_dir/"; done
   cat > "$skills_dir/model.json" <<EOF
-{"description":"the fake model","instructions":"","syscalls":[{"syscall":"core.openaiApi","hidden":true,
- "base_url":"http://127.0.0.1:$port/v1","allow_insecure_http":true,"api_key":{"secret":"LLM_KEY"},
- "default_model":"deepseek-fake","provider":"deepseek","capabilities":[{"operation":"chat"}]}]}
+{"description":"the fake model","instructions":"","drivers":[{"name":"model","driver":"core.openaiApi","version":"1.0","hidden":true,
+ "settings":{"base_url":"http://127.0.0.1:$port/v1","allow_insecure_http":true,"api_key":{"secret":"LLM_KEY"},
+ "default_model":"deepseek-fake","provider":"deepseek"},"syscalls":[{"name":"chat"}]}]}
 EOF
   # Started from a subshell, so it is not this shell's job: stopping it
   # prints no notice.
