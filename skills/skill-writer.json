@@ -1,0 +1,15 @@
+{
+  "description": "Write a skill when none of your tools fits the task, and ask a person to allow it",
+  "instructions": "When the task needs something none of your tools can do:\n1. List the skills you may ask for (core.skills list): each by its hash and what it is for.\n2. If one fits, ask for it (request_allow with its hash).\n3. If none fits, write one (propose): a short name, what it is for, instructions for using it, and the narrowest grants that do the job: only the hosts, methods and operations the task needs, and require_approval kept on for anything that changes something. propose answers the new skill's hash, or why it was refused: fix that and propose again.\n4. Ask for it (request_allow with its hash). A person decides; until then you wait.\nOnce allowed, your tools change: read them again before your next call. Never ask for a skill to get around something a person denied.",
+  "syscalls": [
+    {
+      "syscall": "core.skills",
+      "may_grant": ["core.internet", "core.httpTemplate"],
+      "capabilities": [
+        {"operation": "list"},
+        {"operation": "propose"},
+        {"operation": "request_allow", "require_approval": true}
+      ]
+    }
+  ]
+}

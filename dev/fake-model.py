@@ -10,6 +10,9 @@ It answers the agent deterministically from the last user message:
   - contains "abort":    opens a section (sys_begin), fetches https://example.com/,
                          then calls sys_abort, twice, before answering: the process
                          gets three revisions, each forked at the section's start
+  - contains "skill":    proposes a skill (core_skills__propose) that reads
+                         example.org, asks for it (core_skills__request_allow), and
+                         once allowed answers with the tools it has
   - anything else:       reasoning + a short Markdown answer
 Point a test instance's model.json skill at it: base_url http://127.0.0.1:18999/v1 with
 allow_insecure_http, provider deepseek, default_model deepseek-fake, any key
@@ -64,6 +67,27 @@ def reply(body):
             return call("sys_abort", {"reason": "the page did not settle it; running the section again"})
         ABORTS["count"] = 0
         return {"role": "assistant", "reasoning_content": "Third time; answering.", "content": "Answered after the section ran **three** times."}
+    if "skill" in text:
+        last = messages[-1] if messages else {}
+        if last.get("role") != "tool":
+            # The skill is propose's lone argument: the agent's tool takes it bare.
+            return call("core_skills__propose", {
+                "name": "example-org", "description": "Read example.org",
+                "instructions": "GET https://example.org/ for the page.",
+                "syscalls": [{"syscall": "core.internet", "capabilities": [{"methods": ["GET"], "domain": "example.org"}]}]})
+        if last.get("name") == "core_skills__propose":
+            # The agent keeps a result in its scratch: the hash is in its value.
+            try:
+                content = json.loads(last.get("content") or "{}").get("content", {})
+                hash_ = content.get("hash") or content.get("value", {}).get("hash", "")
+            except (ValueError, AttributeError):
+                hash_ = ""
+            if not hash_:
+                return {"role": "assistant", "content": "The skill was refused: " + str(last.get("content"))[:300]}
+            return call("core_skills__request_allow", {"hash": hash_})
+        tools = [t.get("function", {}).get("name", "") for t in body.get("tools", [])]
+        return {"role": "assistant", "reasoning_content": "The skill was decided.",
+                "content": "Skill asked for. My tools now: " + ", ".join(sorted(tools))}
     if messages and messages[-1].get("role") == "tool":
         return {"role": "assistant", "reasoning_content": "The tools answered; I can write the answer.", "content": ANSWER}
     if "tool" in text or "approval" in text:
