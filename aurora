@@ -3,10 +3,10 @@
 # default set of skills. Clone this repository, put the model's key in .env,
 # and run ./aurora up.
 #
-#   ./aurora [--env FILE] up [--no-gateway] [--admin]
+#   ./aurora [--env FILE] up [--no-gateway] [--no-admin]
 #                                  start aurora-dist, the gateway to other Aurora instances
 #                                  and the UI, and open the UI; --no-gateway leaves
-#                                  the gateway out
+#                                  the gateway out, --no-admin the UI's skill editing
 #   ./aurora down                  stop them
 #   ./aurora restart               down, then up as it was (picks up .env changes; skill
 #                                  edits need none)
@@ -17,7 +17,10 @@
 #                                  skills (default every one), -H reads no history
 #   ./aurora steer "…"             tell the last session's running agent, which reads it
 #                                  before its next step
-#   ./aurora skills                list the skills, as the server compiles them
+#   ./aurora skills                list the skills new processes get, each at its default version
+#   ./aurora skills add FILE       store FILE (NAME.json) as a new version of NAME and make it the default
+#   ./aurora skills pin NAME HASH  make a stored version of NAME the default
+#   ./aurora skills rm NAME        drop NAME's pin: it follows the release, or is no default
 #   ./aurora tasks                 list calls waiting for approval
 #   ./aurora archive SESSION…      compress sessions that run nothing, out of memory until
 #                                  unarchived (by id or name); --idle 30d: every session
@@ -107,7 +110,7 @@ binaries() {
 # skills links the default skills (skills/) where the server reads them. The
 # person's own (skills.local/ unless AURORA_SKILLS_EXTRA says otherwise) the
 # server reads itself (-skills-local), each replacing a default of its name;
-# it is also where the admin (up --admin) writes.
+# it is also where the admin (on unless up --no-admin) writes.
 skills() {
   local dir="$LOCAL/skills" file
   rm -rf "$dir"; mkdir -p "$dir" "$AURORA_SKILLS_EXTRA"
@@ -122,7 +125,8 @@ skills() {
 
 # skills_local_supported says whether this aurora-dist reads -skills-local
 # (and so has -admin): releases after 0.8.0 do.
-skills_local_supported() { "$BIN/aurora-dist" -h 2>&1 | grep -q -- -skills-local; }
+# (-h exits non-zero, and pipefail would fail a pipe from it: read it whole.)
+skills_local_supported() { local help; help="$("$BIN/aurora-dist" -h 2>&1)"; [[ $help == *-skills-local* ]]; }
 
 # ui_bin is the UI's binary: aurora-ui, or aurora-debug-ui in a release from
 # before the rename (0.8.0).
@@ -194,15 +198,18 @@ cmd_up() {
   # The gateway starts with Aurora: it refuses every key it has not paired
   # with, and pairing is the invite the Peers page makes. --no-gateway leaves
   # it out, for a machine that must not be dialled at all.
-  # --admin (or AURORA_ADMIN=1 in .env) lets the UI edit skills.local/ from
-  # this machine; never through the gateway.
-  local gateway=1 chosen admin=0 arg
+  # The admin is on by default too, as in the phone app: whoever has this
+  # machine runs this Aurora, so the UI edits skills.local/ (from this
+  # machine only, never through the gateway). --no-admin (or AURORA_ADMIN=0
+  # in .env) leaves it out.
+  local gateway=1 chosen admin=1 arg
   for arg in "$@"; do
     case "$arg" in
       --gateway) gateway=1 ;;
       --no-gateway) gateway=0 ;;
       --admin) admin=1 ;;
-      *) die "up takes --no-gateway and --admin: the gateway starts by default, the admin does not" ;;
+      --no-admin) admin=0 ;;
+      *) die "up takes --no-gateway and --no-admin: the gateway and the admin start by default" ;;
     esac
   done
   chosen=$gateway
@@ -220,8 +227,9 @@ cmd_up() {
   # where up was told --no-gateway, so a machine that later gains the binary
   # gets it. A plain up clears the marker.
   if [[ $chosen == 0 ]]; then : > "$RUN/no_gateway"; else rm -f "$RUN/no_gateway"; fi
-  [[ "${AURORA_ADMIN:-}" == 1 ]] && admin=1
-  if [[ $admin == 1 ]]; then : > "$RUN/admin"; else rm -f "$RUN/admin"; fi
+  [[ "${AURORA_ADMIN:-}" == 0 ]] && admin=0
+  # As with the gateway, a restart keeps the admin off only where up was told so.
+  if [[ $admin == 0 ]]; then : > "$RUN/no_admin"; else rm -f "$RUN/no_admin"; fi
   echo "$ENV_FILE" > "$RUN/env_file"
   # Fingerprints of injected credentials in the audit trail are keyed by this.
   [[ -f "$LOCAL/audit.key" ]] || (umask 077; openssl rand -hex 32 > "$LOCAL/audit.key")
@@ -234,7 +242,8 @@ cmd_up() {
     dist_flags+=(-skills-local "$AURORA_SKILLS_EXTRA")
     [[ $admin == 1 ]] && dist_flags+=(-admin)
   elif [[ $admin == 1 ]]; then
-    die "this release of aurora-dist has no admin: ./aurora rebuild, or up without --admin"
+    say "this release of aurora-dist has no admin: starting without it (./aurora rebuild builds one that has)"
+    admin=0
   fi
   start_dist "$DATA" "$skills_dir" "$LOCAL/logs/dist.log" "$RUN/dist.pid" "${dist_flags[@]}"
 
@@ -281,7 +290,7 @@ cmd_restart() {
   # It starts by default; a restart keeps it off only where up was told so.
   local flags=()
   [[ -f "$RUN/no_gateway" ]] && flags+=(--no-gateway)
-  [[ -f "$RUN/admin" ]] && flags+=(--admin)
+  [[ -f "$RUN/no_admin" ]] && flags+=(--no-admin)
   cmd_down
   cmd_up ${flags[@]+"${flags[@]}"}
 }
@@ -376,14 +385,38 @@ cmd_steer() {
 }
 
 cmd_skills() {
-  local out; out="$(api GET /v1/skills)" || exit 1
-  python3 -c '
+  # Every version of a skill is kept by its hash; the default is the one new
+  # processes get (aurora-capcompute's docs/SKILLS.md). Changes go through the
+  # admin, in effect at once: a file written to skills.local/ instead is
+  # stored and pinned at the next up.
+  case "${1:-}" in
+    "")
+      local out; out="$(api GET /v1/skills)" || exit 1
+      python3 -c '
 import json, sys
 for s in json.load(sys.stdin):
-    line = s["name"] + ": " + (s.get("description") or "") + "  [" + (", ".join(s["grants"]) or "no grants") + "]"
+    line = s["name"] + " @" + (s.get("version") or "")[:8] + ": " + (s.get("description") or "") + "  [" + (", ".join(s["grants"]) or "no grants") + "]"
     if s.get("error"):
         line += "  ✗ " + s["error"]
-    print(line)' <<<"$out"
+    print(line)' <<<"$out" ;;
+    add)
+      local file="${2:?skills add FILE}" name body
+      name="$(basename "$file" .json)"
+      body="$(python3 -c 'import json, sys; print(json.dumps({"file": open(sys.argv[1]).read(), "base_digest": sys.argv[2]}))' "$file" "$(skill_default "$name")")"
+      api PUT "/v1/admin/skills/$name" "$body" | python3 -c 'import json, sys; print("stored and pinned @" + json.load(sys.stdin).get("hash", "")[:8])' ;;
+    pin)
+      api POST "/v1/admin/skills/${2:?skills pin NAME HASH}/pin" "{\"hash\":\"${3:?skills pin NAME HASH}\"}" >/dev/null && say "${2} is @${3:0:8} now" ;;
+    rm)
+      api DELETE "/v1/admin/skills/${2:?skills rm NAME}?base_digest=$(skill_default "$2")" >/dev/null && say "${2}'s pin is gone" ;;
+    *) die "skills takes no argument, add FILE, pin NAME HASH or rm NAME" ;;
+  esac
+}
+
+# skill_default is the hash of NAME's default version, empty when it has none.
+skill_default() { # NAME
+  api_try GET "/v1/admin/skills/$1" 2>/dev/null | python3 -c 'import json, sys
+try: print(json.load(sys.stdin).get("digest", ""))
+except Exception: print("")'
 }
 
 cmd_tasks() {
@@ -732,7 +765,7 @@ case "${1:-up}" in
   logs)    tail -n 50 -f "$LOCAL/logs/${2:-dist}.log" ;;
   ask)     shift; cmd_ask "$@" ;;
   steer)   shift; cmd_steer "$@" ;;
-  skills)  cmd_skills ;;
+  skills)  shift; cmd_skills "$@" ;;
   tasks)   cmd_tasks ;;
   archive) shift; cmd_archive "$@" ;;
   unarchive) shift; cmd_unarchive "$@" ;;

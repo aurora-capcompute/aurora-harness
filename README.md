@@ -36,7 +36,7 @@ Then chat with the agent in the UI, or from the terminal:
 
 | Command | Does |
 | --- | --- |
-| `./aurora up [--no-gateway] [--admin]` | start aurora-dist, the [gateway](#other-instances-the-gateway) and the UI in the background, and open the UI; `--no-gateway` leaves the gateway out; `--admin` (or `AURORA_ADMIN=1` in `.env`) lets the UI edit `skills.local/` from this machine, never through the gateway, and a restart keeps it |
+| `./aurora up [--no-gateway] [--no-admin]` | start aurora-dist, the [gateway](#other-instances-the-gateway) and the UI in the background, and open the UI. The UI edits `skills.local/` from this machine (the admin), never through the gateway, as the phone app does: whoever runs Aurora here is its admin. `--no-gateway` leaves the gateway out and `--no-admin` (or `AURORA_ADMIN=0` in `.env`) the admin; a restart keeps either choice |
 | `./aurora down`, `restart`, `status` | stop, restart as it was (picks up `.env` changes), show what runs |
 | `./aurora logs [dist\|ui\|gateway]` | follow a log |
 | `./aurora ask [-c] [-p PROGRAM] [-s SKILL,…] [-H] "…"` | run once and print the answer: `-c` continues the last session, `-s` names the skills (default every one), `-H` reads no history |
@@ -118,14 +118,28 @@ how to use them. Every process gets every skill unless it names some.
 | `memory` | the session's scratch memory, where large results are saved |
 | `docs` | the Markdown documents in `docs/`, and saving a lesson there (a person approves each) |
 | `gate` | asking a person to approve before going on |
+| `skill-writer` | writing a skill when none fits, and asking you to allow it (`core.skills`) |
 | `evidence`, `incident-investigation`, `technical-writing` | no capability: how to weigh evidence, investigate a failure, and write an answer |
 
-**Your own skills** go in `skills.local/` (or the directory `AURORA_SKILLS_EXTRA`
-names): each `<name>.json` there is added, and replaces a default of the same
-name, so `skills.local/model.json` changes the model. Aurora reads skills when
-it starts: restart it (`./aurora restart`) after an edit. The UI's **Skill
-builder** draws a skill from what the server's drivers serve, and checks it as
-you write.
+**Skills are versions.** Aurora keeps every version of every skill by its
+hash (in `.local/data/skills/`), and the default of each name is the version
+new processes get: the release's, until you choose another. A running process
+keeps the versions it started with. In the UI, **Skills** edits them: Save
+stores a new version and makes it the default at once, and any version can be
+made the default again. From the terminal: `./aurora skills` lists the
+defaults, `./aurora skills add FILE` stores `FILE` (`NAME.json`) as NAME's
+default, `./aurora skills pin NAME HASH` and `./aurora skills rm NAME`.
+
+**Skill files by hand** go in `skills.local/` (or the directory
+`AURORA_SKILLS_EXTRA` names): at each start a new or changed `<name>.json`
+there is stored and made the default of its name, so `skills.local/model.json`
+changes the model; removing it drops that default. `./aurora restart` after
+such an edit.
+
+**The agent writes skills too** (`skill-writer`): when no tool fits, it
+proposes a skill, checked and stored, and asks you to allow it for the
+process; the approval shows what the skill would let it do. It may write only
+`core.internet` and `core.httpTemplate` skills.
 
 **Another model:** copy `skills/model.json` to `skills.local/model.json` and
 change `base_url`, `default_model` and `provider` (`deepseek`, `qwen-cloud` or
@@ -153,7 +167,8 @@ ones stay as they were.
 
 Two optional servers give the agent more to work with. Each is set up once,
 then started and stopped on its own; setting it up writes its skill to
-`skills.local/`, so restart Aurora (`./aurora restart`) to add it. A server's
+`skills.local/`, which Aurora stores at its next start: restart it
+(`./aurora restart`) to add it. A server's
 syscall is `core.mcp.<name>`; a skill written before it was (`mcp.<name>`)
 stops Aurora from starting, so write it again (`./aurora mcp NAME skill`).
 
