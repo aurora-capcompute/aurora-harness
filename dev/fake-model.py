@@ -3,19 +3,22 @@
     python3 -I dev/fake-model.py [port]      # default 18999
 
 It answers the agent deterministically from the last user message:
-  - contains "tool":     reasoning + a core_internet GET of https://example.com/ and a
-                         core_scratch__list, then (after the tool results) a Markdown answer
+  - contains "tool":     reasoning + a web GET of https://example.com/ and a
+                         memory__list, then (after the tool results) a Markdown answer
   - contains "approval": the same, but GET https://example.org/ (grant it with
                          require_approval to exercise the approval flow)
   - contains "abort":    opens a section (sys_begin), fetches https://example.com/,
                          then calls sys_abort, twice, before answering: the process
                          gets three revisions, each forked at the section's start
-  - contains "skill":    proposes a skill (core_skills__propose) that reads
-                         example.org, asks for it (core_skills__request_allow), and
+  - contains "skill":    proposes a skill (skills__propose) that reads
+                         example.org, asks for it (skills__request_allow), and
                          once allowed answers with the tools it has
-  - contains "page" or "table": saves an artifact (core_artifacts__save): an HTML
+  - contains "page" or "table": saves an artifact (artifacts__save): an HTML
                          page "demo page", or a CSV "demo table", which saying it
                          again saves as a new version, and answers with its link
+  - contains "advice":   asks the advisor (advisor__ask), then answers with what it
+                         said; as the advisor (the last message casts it as one), it
+                         answers how many messages it read
   - anything else:       reasoning + a short Markdown answer
 Point a test instance's model.json skill at it: base_url http://127.0.0.1:18999/v1 with
 allow_insecure_http, provider deepseek, default_model deepseek-fake, any key
@@ -66,9 +69,9 @@ def artifact(text, messages):
     last = messages[-1] if messages else {}
     if last.get("role") != "tool":
         if "table" in text:
-            return call("core_artifacts__save", {"name": "demo table", "type": "csv",
+            return call("artifacts__save", {"name": "demo table", "type": "csv",
                                                  "content": 'city,people,note\nTbilisi,1200000,"capital, on the Kura"\nBatumi,170000,sea\n'})
-        return call("core_artifacts__save", {"name": "demo page", "type": "html", "content": PAGE % text[-60:].replace("<", "&lt;")})
+        return call("artifacts__save", {"name": "demo page", "type": "html", "content": PAGE % text[-60:].replace("<", "&lt;")})
     try:
         content = json.loads(last.get("content") or "{}").get("content", {})
         ref = content.get("ref") or content.get("value", {}).get("ref", "")
@@ -86,29 +89,38 @@ def reply(body):
     messages = body.get("messages", [])
     user = next((m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), "")
     text = str(user).lower()
+    # The advisor reads the agent's whole conversation: it is answered before
+    # any word in it picks a mode.
+    if "You are now this agent's advisor" in str(user):
+        return {"role": "assistant", "content": "Advisor: I read %d messages; check the plan twice." % len(messages)}
     if "abort" in text:
         last = messages[-1] if messages else {}
         tool = last.get("name") if last.get("role") == "tool" else None
         if tool is None:
             return call("sys_begin", {})
         if tool == "sys_begin":
-            return call("core_internet", {"method": "GET", "url": "https://example.com/"})
+            return call("web", {"method": "GET", "url": "https://example.com/"})
         if ABORTS["count"] < 2:
             ABORTS["count"] += 1
             return call("sys_abort", {"reason": "the page did not settle it; running the section again"})
         ABORTS["count"] = 0
         return {"role": "assistant", "reasoning_content": "Third time; answering.", "content": "Answered after the section ran **three** times."}
+    if "advice" in text:
+        last = messages[-1] if messages else {}
+        if last.get("role") != "tool":
+            return call("advisor__ask", {"question": "Is my plan sound?"})
+        return {"role": "assistant", "reasoning_content": "The advisor answered.", "content": "The advisor said: " + str(last.get("content"))[:300]}
     if "page" in text or "table" in text:
         return artifact(text, messages)
     if "skill" in text:
         last = messages[-1] if messages else {}
         if last.get("role") != "tool":
             # The skill is propose's lone argument: the agent's tool takes it bare.
-            return call("core_skills__propose", {
+            return call("skills__propose", {
                 "name": "example-org", "description": "Read example.org",
                 "instructions": "GET https://example.org/ for the page.",
-                "syscalls": [{"syscall": "core.internet", "capabilities": [{"methods": ["GET"], "domain": "example.org"}]}]})
-        if last.get("name") == "core_skills__propose":
+                "drivers": [{"name": "example", "driver": "core.internet", "version": "1.0", "syscalls": [{"methods": ["GET"], "domain": "example.org"}]}]})
+        if last.get("name") == "skills__propose":
             # The agent keeps a result in its scratch: the hash is in its value.
             try:
                 content = json.loads(last.get("content") or "{}").get("content", {})
@@ -117,7 +129,7 @@ def reply(body):
                 hash_ = ""
             if not hash_:
                 return {"role": "assistant", "content": "The skill was refused: " + str(last.get("content"))[:300]}
-            return call("core_skills__request_allow", {"hash": hash_})
+            return call("skills__request_allow", {"hash": hash_})
         tools = [t.get("function", {}).get("name", "") for t in body.get("tools", [])]
         return {"role": "assistant", "reasoning_content": "The skill was decided.",
                 "content": "Skill asked for. My tools now: " + ", ".join(sorted(tools))}
@@ -128,8 +140,8 @@ def reply(body):
         return {"role": "assistant", "reasoning_content": "I should fetch " + url + " and check my scratch memory.",
                 "content": "Let me look that up.",
                 "tool_calls": [
-                    {"id": "call_1", "type": "function", "function": {"name": "core_internet", "arguments": json.dumps({"method": "GET", "url": url})}},
-                    {"id": "call_2", "type": "function", "function": {"name": "core_scratch__list", "arguments": json.dumps({})}}]}
+                    {"id": "call_1", "type": "function", "function": {"name": "web", "arguments": json.dumps({"method": "GET", "url": url})}},
+                    {"id": "call_2", "type": "function", "function": {"name": "memory__list", "arguments": json.dumps({})}}]}
     return {"role": "assistant", "reasoning_content": "A direct question; no tools needed.",
             "content": "**Fake answer** to: " + str(user)[-80:]}
 

@@ -132,7 +132,7 @@ mcp_write_skill() { # NAME PORT FORCE
 
 # ---- serena ----------------------------------------------------------------
 # One server per project: serena-NAME, on a port of its own, with a skill of
-# its own (core.mcp.serena-NAME). Serena's active project is the server's, not a
+# its own (serena-NAME, an instance of core.mcp). Serena's active project is the server's, not a
 # session's, so two sessions sharing a server could edit each other's project.
 # Serena itself is installed once, in .local/mcp/serena/; each project's
 # settings, Serena home and project.yml live in .local/mcp/serena-NAME/, never
@@ -342,7 +342,7 @@ mcp_skill() {
   mcp_running "$name" || die "$name is not running: ./aurora mcp $name start"
   healthy "$SOCK" || die "Aurora is not running: ./aurora up"
   local found="$(mcp_dir "$name")/discovered.json"
-  api POST "/v1/syscalls/core.mcp.$name/discover" "{\"settings\":{\"url\":\"$(mcp_url "$PORT")\",\"timeout_ms\":300000}}" > "$found"
+  api POST "/v1/drivers/core.mcp/discover" "{\"name\":\"$name\",\"settings\":{\"url\":\"$(mcp_url "$PORT")\",\"timeout_ms\":300000}}" > "$found"
   mkdir -p "$ROOT/skills.local"
   python3 - <(mcp_template "$name" "$PORT") "$ROOT/skills.local/$name.json" "${name%%-*}" "$found" <<'PY'
 import json, sys
@@ -354,18 +354,18 @@ skip = {
 }[name]
 found = json.load(open(discovered))
 skill = json.load(open(template))
-grant = skill["syscalls"][0]
-grant["require_approval"] = False
-grant["capabilities"] = []
+instance = skill["drivers"][0]
+instance.setdefault("settings", {})["require_approval"] = False
+instance["syscalls"] = []
 for op in found["operations"]:
     if op["name"] in skip:
         continue
     item = dict(op["capability"])
     item["require_approval"] = False
-    grant["capabilities"].append(item)
+    instance["syscalls"].append(item)
 json.dump(skill, open(out, "w"), indent=2)
 open(out, "a").write("\n")
-print(f"{len(grant['capabilities'])} tools pinned, none of them asks a person first")
+print(f"{len(instance['syscalls'])} tools pinned, none of them asks a person first")
 PY
   say "skills.local/$name.json: written from what $name serves now"
 }

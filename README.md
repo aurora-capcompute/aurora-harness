@@ -106,16 +106,20 @@ adds it to the model's requests.
 
 ## Skills
 
-A process runs with skills: each grants some capabilities and tells the model
-how to use them. Every process gets every skill unless it names some.
+A process runs with skills: each makes some driver instances (`"drivers":
+[{"name", "driver", "version", "settings", "syscalls"}]`: `web` is an instance
+of `core.internet`) and tells the model how to use them; the model's tools are
+named after the instances (`web`, `memory__get`). Every process gets every
+skill unless it names some.
 
 | Skill | Grants |
 | --- | --- |
-| `model` | the model: DeepSeek's `deepseek-v4-pro` (hidden from the agent's tools), with strict tool calls, so the model's arguments always fit each tool's schema (DeepSeek serves them at its beta endpoint) |
+| `model` | the model the agent runs on: DeepSeek's `deepseek-flash`, fast and cheap (hidden from the agent's tools), with strict tool calls, so the model's arguments always fit each tool's schema (DeepSeek serves them at its beta endpoint) |
 | `web` | `GET` on any public web page or API |
 | `browser` | a real Firefox in a window: pages, snapshots, clicks, fields and keys; it hands the browser to you to sign in ([The browser](#the-browser)) |
 | `speech` | voice and pictures: what you say (a recording, or a dropped audio file) becomes text with `core.speech`, a dropped picture is described with `core.vision`, and an answer can be read aloud; DeepSeek's, with the same key |
 | `memory` | the session's scratch memory, where large results are saved |
+| `advisor` | a stronger model the agent consults on a hard step (an instance of `core.openaiApi`, DeepSeek's `deepseek-v4-pro`): its `advisor__ask` tool sends it the conversation so far and a question; the same key |
 | `artifacts` | files the agent makes for you (an HTML page, a document, data, an SVG picture): shown small in the chat and full screen on a click, with every version in the session's Artifacts |
 | `docs` | the Markdown documents in `docs/`, and saving a lesson there (a person approves each) |
 | `gate` | asking a person to approve before going on |
@@ -140,12 +144,13 @@ such an edit.
 **The agent writes skills too** (`skill-writer`): when no tool fits, it
 proposes a skill, checked and stored, and asks you to allow it for the
 process; the approval shows what the skill would let it do. It may write only
-`core.internet` and `core.httpTemplate` skills.
+skills that make instances of `core.internet` and `core.httpTemplate`.
 
 **Another model:** copy `skills/model.json` to `skills.local/model.json` and
 change `base_url`, `default_model` and `provider` (`deepseek`, `qwen-cloud` or
-`openai-compatible`); the key stays `AURORA_SECRET_LLM_KEY`. Leave out
-`strict_tools` unless the model's provider supports strict function calling.
+`openai-compatible`) in its `settings`; the key stays `AURORA_SECRET_LLM_KEY`.
+Leave out `strict_tools` unless the model's provider supports strict function
+calling. Keep the instance's name `model`: it is the one the agent runs on.
 
 **Documents:** Markdown files in `docs/` are what the `docs` skill searches.
 Lessons the agent saves (with your approval) go to `docs/lessons/`.
@@ -169,9 +174,9 @@ ones stay as they were.
 Two optional servers give the agent more to work with. Each is set up once,
 then started and stopped on its own; setting it up writes its skill to
 `skills.local/`, which Aurora stores at its next start: restart it
-(`./aurora restart`) to add it. A server's
-syscall is `core.mcp.<name>`; a skill written before it was (`mcp.<name>`)
-stops Aurora from starting, so write it again (`./aurora mcp NAME skill`).
+(`./aurora restart`) to add it. A server is an instance of `core.mcp` named
+after it; a skill written before 0.11.0 (with `syscalls` grants) is not read,
+so write it again (`./aurora mcp NAME skill`).
 
 | Server | What the agent gets | Needs |
 | --- | --- | --- |
@@ -280,6 +285,14 @@ no pin follows the release. `skills.local/` is read once per change: a new or
 changed file is stored and pinned. The admin is on by default (`up --no-admin`
 leaves it out), and an edit there applies at once, with no restart. Running
 processes keep the skill versions they started with.
+
+From 0.11.0, a skill makes driver instances (`drivers`: name, driver, the
+driver's version, settings, syscalls) in place of `syscalls` grants, and the
+model's tools are named after the instances. There is no migration: rewrite a
+skill of your own in `skills.local/` in the new form, and start with a fresh
+`.local/data` (sessions and stored skills of earlier releases are not read). A
+driver's new MINOR moves its skills on; a new MAJOR stops the processes that
+use them, which ask to go on without the skill.
 
 ## License
 
