@@ -292,7 +292,11 @@ model's tools are named after the instances. There is no migration: rewrite a
 skill of your own in `skills.local/` in the new form, and start with a fresh
 `.local/data` (sessions and stored skills of earlier releases are not read). A
 driver's new MINOR moves its skills on; a new MAJOR stops the processes that
-use them, which ask to go on without the skill.
+use them, which ask to go on without the skill. The model is one instance, `model`
+(DeepSeek: `deepseek-flash` by default, `deepseek-v4-pro` to consult with
+`model__ask`), which also serves speech and pictures (`stt`, `tts`,
+`describe`): `core.speech` and `core.vision` are gone, and a skill of your own
+that names them is invalid.
 
 ## License
 
