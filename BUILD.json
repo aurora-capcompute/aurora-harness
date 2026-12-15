@@ -1,7 +1,7 @@
 {
-  "version": "0.11.0",
+  "version": "0.12.0",
   "platform": "darwin-arm64",
-  "built": "2026-12-14T21:48:00Z",
+  "built": "2026-12-15T12:44:19Z",
   "workspace": false,
   "go": "go1.27.4",
   "rust": "1.100.0",
@@ -11,19 +11,19 @@
       "uncommitted_changes": false
     },
     "aurora-capcompute": {
-      "commit": "ca291d3e6cd0dfe8fca9173d8536b0900e935b79",
+      "commit": "edb28a685111aaf7cf7dc2966a0b3b95165cd448",
       "uncommitted_changes": false
     },
     "aurora-dist": {
-      "commit": "f6f52f64e61be5d16e121898540cbab07b3dcb8d",
+      "commit": "adfa3a7cb55bbd8d9fe338b92d4b34e239c5a5f4",
       "uncommitted_changes": false
     },
     "aurora-brains": {
-      "commit": "a6e5299b856ab0c6aebf547797a0b3fc08d67d38",
+      "commit": "b929be83a583b713fb4700bcd54b2dea6e07b16c",
       "uncommitted_changes": false
     },
     "aurora-ui": {
-      "commit": "0789fa5d679a8785e86120a2019a322a7d205d00",
+      "commit": "b8d5229449cd7054fb46ea0c5932c83e44a0122a",
       "uncommitted_changes": false
     },
     "aurora-gateway": {
