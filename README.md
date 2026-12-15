@@ -114,12 +114,10 @@ skill unless it names some.
 
 | Skill | Grants |
 | --- | --- |
-| `model` | DeepSeek, one connection: the model the agent runs on (`deepseek-flash`, strict tool calls, at its beta endpoint), the one it consults (`deepseek-v4-pro`, `model__ask`), speech (`stt`, `tts`) and pictures (`describe`) |
+| `model` | DeepSeek, one connection: the model the agent runs on (`deepseek-flash`, strict tool calls, at its beta endpoint); the one it consults on a hard step (`deepseek-v4-pro`, `model__ask`, which reads the conversation so far); what you say (a recording, or a dropped audio file) as text (`stt`), a dropped picture described (`describe`), and an answer read aloud (`tts`) |
 | `web` | `GET` on any public web page or API |
 | `browser` | a real Firefox in a window: pages, snapshots, clicks, fields and keys; it hands the browser to you to sign in ([The browser](#the-browser)) |
-| `speech` | voice and pictures: what you say (a recording, or a dropped audio file) becomes text with the model's `stt`, a dropped picture is described with its `describe`, and an answer can be read aloud; DeepSeek's, with the same key |
 | `memory` | the session's scratch memory, where large results are saved |
-| `advisor` | a stronger model the agent consults on a hard step: `model__ask` with DeepSeek's `deepseek-v4-pro`, which reads the conversation so far and the agent's question (instructions only: the `model` skill grants it) |
 | `artifacts` | files the agent makes for you (an HTML page, a document, data, an SVG picture): shown small in the chat and full screen on a click, with every version in the session's Artifacts |
 | `docs` | the Markdown documents in `docs/`, and saving a lesson there (a person approves each) |
 | `gate` | asking a person to approve before going on |
@@ -280,12 +278,13 @@ use them, which ask to go on without the skill. The model is one instance, `mode
 that names them is invalid.
 
 From 0.12.0, each skill is a log of versions and the newest is the default:
-pins are gone, and the directory `skills.local/` is now `skills.overrides/` (rename yours). The
-first start converts the store of 0.11.0 (its old files go to
-`.local/data/skills/.old/`). The agent's `core.skills` is 2.0: `propose` makes
-a skill its session's, `request_skill` adds one to its process, `store_skill`
-makes one every session's, each approved; a skill of your own that grants
-`core.skills` 1.0 is invalid.
+pins are gone, and the directory `skills.local/` is now `skills.overrides/`
+(rename yours). The skill store of 0.11.0 is not read: remove
+`.local/data/skills/` before the first start. The agent's `core.skills` is
+2.0: `propose` makes a skill its session's, `request_skill` adds one to its
+process, `store_skill` makes one every session's, each approved; a skill of
+your own that grants `core.skills` 1.0 is invalid. `advisor` and `speech` are
+gone: their instructions are the `model` skill's.
 
 ## License
 
