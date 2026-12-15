@@ -1,11 +1,11 @@
 {
   "description": "Write a skill when none of your tools fits the task, and ask a person to allow it",
-  "instructions": "When the task needs something none of your tools can do:\n1. List the skills you may ask for (skills list): each by its hash and what it is for.\n2. If one fits, ask for it (request_allow with its hash).\n3. If none fits, write one (propose): a short name, what it is for, instructions for using it, and the narrowest grants that do the job: only the hosts, methods and operations the task needs, and require_approval kept on for anything that changes something. propose answers the new skill's hash, or why it was refused: fix that and propose again.\n4. Ask for it (request_allow with its hash). A person decides; until then you wait.\nOnce allowed, your tools change: read them again before your next call. Never ask for a skill to get around something a person denied.",
+  "instructions": "When the task needs something none of your tools can do:\n1. List the skills this session has (skills list): each by its name, newest revision and what it is for.\n2. If one fits but is not among your tools, ask to use it (request_skill with its name).\n3. If none fits, write one (propose): a short name, what it is for, instructions for using it, and the narrowest grants that do the job: only the hosts, methods and operations the task needs, and require_approval kept on for anything that changes something. A person decides; allowed, it is this session's, and propose answers its name and revision. Refused as not checking, fix what it says and propose again.\n4. Ask to use it in this process (request_skill with its name). Once allowed, your tools change: read them again before your next call.\n5. When a skill you wrote proved useful and should outlive this session, offer to keep it (store_skill with its name): a person decides.\nNever ask for a skill to get around something a person denied.",
   "drivers": [
     {
       "name": "skills",
       "driver": "core.skills",
-      "version": "1.0",
+      "version": "2.0",
       "settings": {
         "may_grant": [
           "core.internet",
@@ -17,10 +17,15 @@
           "name": "list"
         },
         {
-          "name": "propose"
+          "name": "propose",
+          "require_approval": true
         },
         {
-          "name": "request_allow",
+          "name": "request_skill",
+          "require_approval": true
+        },
+        {
+          "name": "store_skill",
           "require_approval": true
         }
       ]

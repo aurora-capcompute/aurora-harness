@@ -11,8 +11,8 @@ It answers the agent deterministically from the last user message:
                          then calls sys_abort, twice, before answering: the process
                          gets three revisions, each forked at the section's start
   - contains "skill":    proposes a skill (skills__propose) that reads
-                         example.org, asks for it (skills__request_allow), and
-                         once allowed answers with the tools it has
+                         example.org, asks to use it (skills__request_skill),
+                         and once allowed answers with the tools it has
   - contains "page" or "table": saves an artifact (artifacts__save): an HTML
                          page "demo page", or a CSV "demo table", which saying it
                          again saves as a new version, and answers with its link
@@ -121,15 +121,15 @@ def reply(body):
                 "instructions": "GET https://example.org/ for the page.",
                 "drivers": [{"name": "example", "driver": "core.internet", "version": "1.0", "syscalls": [{"methods": ["GET"], "domain": "example.org"}]}]})
         if last.get("name") == "skills__propose":
-            # The agent keeps a result in its scratch: the hash is in its value.
+            # The agent keeps a result in its scratch: the name is in its value.
             try:
                 content = json.loads(last.get("content") or "{}").get("content", {})
-                hash_ = content.get("hash") or content.get("value", {}).get("hash", "")
+                name = content.get("name") or content.get("value", {}).get("name", "")
             except (ValueError, AttributeError):
-                hash_ = ""
-            if not hash_:
+                name = ""
+            if not name:
                 return {"role": "assistant", "content": "The skill was refused: " + str(last.get("content"))[:300]}
-            return call("skills__request_allow", {"hash": hash_})
+            return call("skills__request_skill", {"name": name})
         tools = [t.get("function", {}).get("name", "") for t in body.get("tools", [])]
         return {"role": "assistant", "reasoning_content": "The skill was decided.",
                 "content": "Skill asked for. My tools now: " + ", ".join(sorted(tools))}
