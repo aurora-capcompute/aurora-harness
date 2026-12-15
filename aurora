@@ -18,9 +18,9 @@
 #   ./aurora steer "…"             tell the last session's running agent, which reads it
 #                                  before its next step
 #   ./aurora skills                list the skills new processes get, each at its default version
-#   ./aurora skills add FILE       store FILE (NAME.json) as a new version of NAME and make it the default
-#   ./aurora skills pin NAME HASH  make a stored version of NAME the default
-#   ./aurora skills rm NAME        drop NAME's pin: it follows the release, or is no default
+#   ./aurora skills add FILE       append FILE (NAME.json) as NAME's newest version
+#   ./aurora skills use NAME HASH  append an older version of NAME again, as its newest
+#   ./aurora skills rm NAME        remove NAME: new processes stop getting it
 #   ./aurora tasks                 list calls waiting for approval
 #   ./aurora archive SESSION…      compress sessions that run nothing, out of memory until
 #                                  unarchived (by id or name); --idle 30d: every session
@@ -95,7 +95,7 @@ load_env() {
   set -a; . "$ENV_FILE"; set +a
   [[ -n "${AURORA_SECRET_LLM_KEY:-}" ]] || die "AURORA_SECRET_LLM_KEY is empty in $ENV_FILE: put the model's key there"
   : "${AURORA_UI_ADDR:=127.0.0.1:8090}"
-  : "${AURORA_SKILLS_EXTRA:=$ROOT/skills.local}"
+  : "${AURORA_SKILLS_OVERRIDES:=$ROOT/skills.overrides}"
 }
 
 # binaries checks that this machine has binaries and that they are the ones
@@ -107,13 +107,14 @@ binaries() {
     die "a binary does not match SHA256SUMS: run git checkout to restore it, or ./aurora rebuild"
 }
 
-# skills links the default skills (skills/) where the server reads them. The
-# person's own (skills.local/ unless AURORA_SKILLS_EXTRA says otherwise) the
-# server reads itself (-skills-local), each replacing a default of its name;
-# it is also where the admin (on unless up --no-admin) writes.
+# skills links the release's skills (skills/) where the server reads them.
+# The person's own files (skills.overrides/ unless AURORA_SKILLS_OVERRIDES
+# says otherwise) the server reads itself (-skills-overrides), each over the
+# release's file of its name. At each start a file new or changed since the
+# last becomes its name's newest version (aurora-capcompute's docs/SKILLS.md).
 skills() {
   local dir="$LOCAL/skills" file
-  rm -rf "$dir"; mkdir -p "$dir" "$AURORA_SKILLS_EXTRA"
+  rm -rf "$dir"; mkdir -p "$dir" "$AURORA_SKILLS_OVERRIDES"
   for file in "$ROOT"/skills/*.json; do ln -s "$file" "$dir/"; done
   echo "$dir"
 }
@@ -187,8 +188,8 @@ cmd_up() {
   # with, and pairing is the invite the Peers page makes. --no-gateway leaves
   # it out, for a machine that must not be dialled at all.
   # The admin is on by default too, as in the phone app: whoever has this
-  # machine runs this Aurora, so the UI edits skills.local/ (from this
-  # machine only, never through the gateway). --no-admin (or AURORA_ADMIN=0
+  # machine runs this Aurora, so the UI edits its skills (from this machine
+  # only, never through the gateway). --no-admin (or AURORA_ADMIN=0
   # in .env) leaves it out.
   local gateway=1 chosen admin=1 arg
   for arg in "$@"; do
@@ -225,7 +226,7 @@ cmd_up() {
   local skills_dir; skills_dir="$(skills)"
 
   say "starting aurora-dist (socket $SOCK)"
-  local dist_flags=(-docs "$ROOT/docs" -skills-local "$AURORA_SKILLS_EXTRA")
+  local dist_flags=(-docs "$ROOT/docs" -skills-overrides "$AURORA_SKILLS_OVERRIDES")
   [[ $admin == 1 ]] && dist_flags+=(-admin)
   start_dist "$DATA" "$skills_dir" "$LOCAL/logs/dist.log" "$RUN/dist.pid" "${dist_flags[@]}"
 
@@ -240,7 +241,7 @@ cmd_up() {
    echo $! > "$RUN/ui.pid")
   sleep 0.5; pid_alive ui || { tail -20 "$LOCAL/logs/ui.log" >&2; die "the UI exited; log above"; }
 
-  say "up $(cat "$ROOT/VERSION")$([[ $admin == 1 ]] && echo ", admin on"): skills: $(ls "$skills_dir" "$AURORA_SKILLS_EXTRA" | grep '\.json$' | sed 's/\.json//' | sort -u | tr '\n' ' ')"
+  say "up $(cat "$ROOT/VERSION")$([[ $admin == 1 ]] && echo ", admin on"): skills: $(ls "$skills_dir" "$AURORA_SKILLS_OVERRIDES" | grep '\.json$' | sed 's/\.json//' | sort -u | tr '\n' ' ')"
   [[ "${AURORA_NO_OPEN:-}" == 1 ]] || open "http://$AURORA_UI_ADDR" 2>/dev/null || true
 }
 
@@ -367,17 +368,17 @@ cmd_steer() {
 }
 
 cmd_skills() {
-  # Every version of a skill is kept by its hash; the default is the one new
-  # processes get (aurora-capcompute's docs/SKILLS.md). Changes go through the
-  # admin, in effect at once: a file written to skills.local/ instead is
-  # stored and pinned at the next up.
+  # Each skill is a log of versions, the newest the one new processes get
+  # (aurora-capcompute's docs/SKILLS.md). Changes go through the admin, in
+  # effect at once: a file written to skills.overrides/ instead is appended
+  # at the next up.
   case "${1:-}" in
     "")
       local out; out="$(api GET /v1/skills)" || exit 1
       python3 -c '
 import json, sys
 for s in json.load(sys.stdin):
-    line = s["name"] + " @" + (s.get("version") or "")[:8] + ": " + (s.get("description") or "") + "  [" + (", ".join(s["grants"]) or "no grants") + "]"
+    line = s["name"] + " @" + (s.get("version") or "")[:8] + ": " + (s.get("description") or "") + "  [" + (", ".join(g["name"] + ":" + g["driver"] for g in s["grants"]) or "no grants") + "]"
     if s.get("error"):
         line += "  ✗ " + s["error"]
     print(line)' <<<"$out" ;;
@@ -385,16 +386,16 @@ for s in json.load(sys.stdin):
       local file="${2:?skills add FILE}" name body
       name="$(basename "$file" .json)"
       body="$(python3 -c 'import json, sys; print(json.dumps({"file": open(sys.argv[1]).read(), "base_digest": sys.argv[2]}))' "$file" "$(skill_default "$name")")"
-      api PUT "/v1/admin/skills/$name" "$body" | python3 -c 'import json, sys; print("stored and pinned @" + json.load(sys.stdin).get("hash", "")[:8])' ;;
-    pin)
-      api POST "/v1/admin/skills/${2:?skills pin NAME HASH}/pin" "{\"hash\":\"${3:?skills pin NAME HASH}\"}" >/dev/null && say "${2} is @${3:0:8} now" ;;
+      api PUT "/v1/admin/skills/$name" "$body" | python3 -c 'import json, sys; print("the newest now @" + json.load(sys.stdin).get("hash", "")[:8])' ;;
+    use)
+      api POST "/v1/admin/skills/${2:?skills use NAME HASH}/default" "{\"hash\":\"${3:?skills use NAME HASH}\"}" >/dev/null && say "${2} is @${3:0:8} now" ;;
     rm)
-      api DELETE "/v1/admin/skills/${2:?skills rm NAME}?base_digest=$(skill_default "$2")" >/dev/null && say "${2}'s pin is gone" ;;
-    *) die "skills takes no argument, add FILE, pin NAME HASH or rm NAME" ;;
+      api DELETE "/v1/admin/skills/${2:?skills rm NAME}?base_digest=$(skill_default "$2")" >/dev/null && say "${2} is removed; its versions are kept" ;;
+    *) die "skills takes no argument, add FILE, use NAME HASH or rm NAME" ;;
   esac
 }
 
-# skill_default is the hash of NAME's default version, empty when it has none.
+# skill_default is the hash of NAME's newest version, empty when it has none.
 skill_default() { # NAME
   api_try GET "/v1/admin/skills/$1" 2>/dev/null | python3 -c 'import json, sys
 try: print(json.load(sys.stdin).get("digest", ""))
@@ -584,14 +585,14 @@ PY
 
 # cmd_dev writes, or removes, the skills Aurora uses to work on its own
 # sources: dev/skills/*.json with this machine's paths filled in, into
-# skills.local/, where they stay yours (a restart loads them).
+# skills.overrides/, where they stay yours (a restart loads them).
 cmd_dev() {
-  : "${AURORA_SKILLS_EXTRA:=$ROOT/skills.local}"
+  : "${AURORA_SKILLS_OVERRIDES:=$ROOT/skills.overrides}"
   case "${1:-}" in
     install) shift; dev_install "$@" ;;
     remove)
       local file
-      for file in "$ROOT"/dev/skills/*.json; do rm -f "$AURORA_SKILLS_EXTRA/$(basename "$file")"; done
+      for file in "$ROOT"/dev/skills/*.json; do rm -f "$AURORA_SKILLS_OVERRIDES/$(basename "$file")"; done
       say "removed the dev skills; ./aurora restart to unload them" ;;
     *) die "usage: ./aurora dev install [--workspace DIR] [--force] | remove" ;;
   esac
@@ -609,8 +610,8 @@ dev_install() {
   done
   # The skills' commands name these paths unquoted, inside sh -c.
   [[ $workspace$ROOT =~ ^[A-Za-z0-9_./-]+$ ]] || die "the workspace and harness paths may hold only letters, digits and _ . / -"
-  mkdir -p "$AURORA_SKILLS_EXTRA"
-  python3 - "$ROOT" "$workspace" "$force" "$HOME" "$AURORA_SKILLS_EXTRA" <<'PY'
+  mkdir -p "$AURORA_SKILLS_OVERRIDES"
+  python3 - "$ROOT" "$workspace" "$force" "$HOME" "$AURORA_SKILLS_OVERRIDES" <<'PY'
 import glob, json, os, sys
 root, ws, force, home, out = sys.argv[1], sys.argv[2], sys.argv[3] == "1", sys.argv[4], sys.argv[5]
 repos = [d for d in sorted(os.listdir(ws)) if os.path.isdir(os.path.join(ws, d, ".git"))]

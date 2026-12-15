@@ -36,7 +36,7 @@ Then chat with the agent in the UI, or from the terminal:
 
 | Command | Does |
 | --- | --- |
-| `./aurora up [--no-gateway] [--no-admin]` | start aurora-dist, the [gateway](#other-instances-the-gateway) and the UI in the background, and open the UI. The UI edits `skills.local/` from this machine (the admin), never through the gateway, as the phone app does: whoever runs Aurora here is its admin. `--no-gateway` leaves the gateway out and `--no-admin` (or `AURORA_ADMIN=0` in `.env`) the admin; a restart keeps either choice |
+| `./aurora up [--no-gateway] [--no-admin]` | start aurora-dist, the [gateway](#other-instances-the-gateway) and the UI in the background, and open the UI. The UI edits the skills from this machine (the admin), never through the gateway, as the phone app does: whoever runs Aurora here is its admin. `--no-gateway` leaves the gateway out and `--no-admin` (or `AURORA_ADMIN=0` in `.env`) the admin; a restart keeps either choice |
 | `./aurora down`, `restart`, `status` | stop, restart as it was (picks up `.env` changes), show what runs |
 | `./aurora logs [dist\|ui\|gateway]` | follow a log |
 | `./aurora ask [-c] [-p PROGRAM] [-s SKILL,…] [-H] "…"` | run once and print the answer: `-c` continues the last session, `-s` names the skills (default every one), `-H` reads no history |
@@ -54,7 +54,7 @@ file: `./aurora --env ~/aurora.env up`.
 
 ## Aurora working on itself
 
-`./aurora dev install` writes four skills into `skills.local/`, from
+`./aurora dev install` writes four skills into `skills.overrides/`, from
 `dev/skills/` with this machine's paths, for Aurora to work on its own
 sources (the checkouts beside this repository, or `--workspace DIR`):
 
@@ -126,27 +126,30 @@ skill unless it names some.
 | `skill-writer` | writing a skill when none fits, and asking you to allow it (`core.skills`) |
 | `evidence`, `incident-investigation`, `technical-writing` | no capability: how to weigh evidence, investigate a failure, and write an answer |
 
-**Skills are versions.** Aurora keeps every version of every skill by its
-hash (in `.local/data/skills/`), and the default of each name is the version
-new processes get: the release's, until you choose another. A running process
-keeps the versions it started with. In the UI, **Skills** edits them: Save
-stores a new version and makes it the default at once, and any version can be
-made the default again. From the terminal: `./aurora skills` lists the
-defaults, `./aurora skills add FILE` stores `FILE` (`NAME.json`) as NAME's
-default, `./aurora skills pin NAME HASH` and `./aurora skills rm NAME`.
+**Skills are logs.** Each skill name keeps every version it had, in order
+(`.local/data/skills/<name>/`), and new processes get the newest. A running
+process keeps the versions it started with. Every change appends: the
+release's files and your own at start, the UI's **Skills** editor (Save, Make
+newest for an older version, Remove), the agent, and a driver update that
+writes a skill again for the driver's new version. From the terminal:
+`./aurora skills` lists them, `./aurora skills add FILE` appends `FILE`
+(`NAME.json`) as NAME's newest, `./aurora skills use NAME HASH` makes an older
+version the newest again, and `./aurora skills rm NAME` removes NAME.
 
-**Skill files by hand** go in `skills.local/` (or the directory
-`AURORA_SKILLS_EXTRA` names): at each start a new or changed `<name>.json`
-there is stored and made the default of its name, so `skills.local/model.json`
-changes the model; removing it drops that default. `./aurora restart` after
-such an edit.
+**Skill files by hand** go in `skills.overrides/` (or the directory
+`AURORA_SKILLS_OVERRIDES` names), each over the release's file of its name: at
+each start a file new or changed since the last becomes its skill's newest
+version, so `skills.overrides/model.json` changes the model, and removing it
+gives the name back to the release's file. A release's new file changes
+nothing for a name you override. `./aurora restart` after such an edit.
 
 **The agent writes skills too** (`skill-writer`): when no tool fits, it
-proposes a skill, checked and stored, and asks you to allow it for the
-process; the approval shows what the skill would let it do. It may write only
-skills that make instances of `core.internet` and `core.httpTemplate`.
+proposes a skill; allowed, it is that session's, which its next processes
+get. It asks again to use it in the process it runs, and to make it every
+session's. Each approval shows what the skill would let it do. It may write
+only skills that make instances of `core.internet` and `core.httpTemplate`.
 
-**Another model:** copy `skills/model.json` to `skills.local/model.json` and
+**Another model:** copy `skills/model.json` to `skills.overrides/model.json` and
 change `base_url`, `default_model` and `provider` (`deepseek`, `qwen-cloud` or
 `openai-compatible`) in its `settings`; the key stays `AURORA_SECRET_LLM_KEY`.
 Leave out `strict_tools` unless the model's provider supports strict function
@@ -173,7 +176,7 @@ ones stay as they were.
 
 Two optional servers give the agent more to work with. Each is set up once,
 then started and stopped on its own; setting it up writes its skill to
-`skills.local/`, which Aurora stores at its next start: restart it
+`skills.overrides/`, which Aurora reads at its next start: restart it
 (`./aurora restart`) to add it. A server is an instance of `core.mcp` named
 after it; a skill written before 0.11.0 (with `syscalls` grants) is not read,
 so write it again (`./aurora mcp NAME skill`).
@@ -191,7 +194,7 @@ so write it again (`./aurora mcp NAME skill`).
 ```
 
 - **Projects.** Each project you add is a server of its own, `serena-<name>`, on a
-  port of its own, with a skill of its own: `skills.local/serena-<name>.json`, whose
+  port of its own, with a skill of its own: `skills.overrides/serena-<name>.json`, whose
   tools reach that project only. A process can name the projects it works on
   (`./aurora ask -s serena-myapp,model "…"`). Serena's settings for a project, its
   `project.yml` and its caches stay in `.local/mcp/serena-<name>/`: nothing is written
@@ -230,7 +233,7 @@ installs or at `$AURORA_FIREFOX`.
   tabs.
 - **Public pages only**, like the `web` skill: it refuses this machine's and private
   networks' addresses, for every request a page makes. A skill of yours in
-  `skills.local/browser.json` with `"allow_private_network": true` lets it open
+  `skills.overrides/browser.json` with `"allow_private_network": true` lets it open
   them, Aurora's own UI included; `"headless": true` hides the window, and
   `"isolate_sessions": true` gives each session cookies of its own (a sign-in
   then lasts only for that session).
@@ -264,17 +267,10 @@ and `SHA256SUMS`, which `./aurora up` checks.
 `VERSION` names this release, `BUILD.json` what it was built from. A release is
 a `rebuild`, a check, a commit and a `vX.Y.Z` tag.
 
-From 0.10.0, skills are versions: every version is kept by its hash in
-`.local/data/skills/`, a pin makes one the default of its name, and a name with
-no pin follows the release. `skills.local/` is read once per change: a new or
-changed file is stored and pinned. The admin is on by default (`up --no-admin`
-leaves it out), and an edit there applies at once, with no restart. Running
-processes keep the skill versions they started with.
-
 From 0.11.0, a skill makes driver instances (`drivers`: name, driver, the
 driver's version, settings, syscalls) in place of `syscalls` grants, and the
 model's tools are named after the instances. There is no migration: rewrite a
-skill of your own in `skills.local/` in the new form, and start with a fresh
+skill of your own in the new form, and start with a fresh
 `.local/data` (sessions and stored skills of earlier releases are not read). A
 driver's new MINOR moves its skills on; a new MAJOR stops the processes that
 use them, which ask to go on without the skill. The model is one instance, `model`
@@ -282,6 +278,14 @@ use them, which ask to go on without the skill. The model is one instance, `mode
 `model__ask`), which also serves speech and pictures (`stt`, `tts`,
 `describe`): `core.speech` and `core.vision` are gone, and a skill of your own
 that names them is invalid.
+
+From 0.12.0, each skill is a log of versions and the newest is the default:
+pins are gone, and the directory `skills.local/` is now `skills.overrides/` (rename yours). The
+first start converts the store of 0.11.0 (its old files go to
+`.local/data/skills/.old/`). The agent's `core.skills` is 2.0: `propose` makes
+a skill its session's, `request_skill` adds one to its process, `store_skill`
+makes one every session's, each approved; a skill of your own that grants
+`core.skills` 1.0 is invalid.
 
 ## License
 
