@@ -122,6 +122,7 @@ skill unless it names some.
 | `docs` | the Markdown documents in `docs/`, and saving a lesson there (a person approves each) |
 | `gate` | asking a person to approve before going on |
 | `skill-writer` | writing a skill when none fits, and asking you to allow it (`core.skills`) |
+| `solution-finding` | none. Compares approaches against the same constraints and uses bounded attempts when the runtime supports abort history |
 | `evidence`, `incident-investigation`, `technical-writing` | no capability: how to weigh evidence, investigate a failure, and write an answer |
 
 **Skills are logs.** Each skill name keeps every version it had, in order
