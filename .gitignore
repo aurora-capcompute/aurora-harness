@@ -16,3 +16,6 @@ docs/*
 # Editor and OS clutter.
 .DS_Store
 *.swp
+
+# Pinned source objects and build caches.
+.cache/

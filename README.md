@@ -249,22 +249,32 @@ installs or at `$AURORA_FIREFOX`.
 
 ## Building
 
-`./aurora rebuild` builds `bin/<os>-<arch>/` and `programs/` for this machine
-from the sources, cloned next to this repository (or in `--src DIR`):
-capcompute, aurora-capcompute, aurora-dist, aurora-brains, aurora-ui and
-aurora-gateway. It needs Go, Rust (rustup, with the `wasm32-wasip1` target) and
-the Xcode Command Line Tools. Each Go module builds at its own `go.mod` pins,
-as a release does; `--workspace` builds the sources' `go.work` instead.
+Run `./aurora rebuild` from this checkout alone. Install Git, Python 3,
+Go, Rust with the `wasm32-wasip1` target and the platform build tools
+(Xcode Command Line Tools on macOS) first.
 
-The gateway is the one Rust binary: `cargo build --release` in `aurora-gateway/`
-puts `aurora-gateway` beside aurora-dist and the UI. Rebuild writes
-`BUILD.json` (what each binary was built from, the gateway's commit included)
-and `SHA256SUMS`, which `./aurora up` checks.
+The first build fetches the exact GitHub commits in `dev/upstream.json`
+for the server, agent, UI and gateway. Go resolves the two compute modules
+and other dependencies from the modules' `go.mod` and `go.sum` files.
+Cargo uses the committed lockfiles. Git, Go and Cargo cache downloads under
+`.cache/`. Use `AURORA_OFFLINE=1 ./aurora rebuild` to require a populated
+cache. A missing pin fails the build without falling back to a branch.
+
+For development, `./aurora rebuild --workspace` uses the parent directory's
+`go.work` and current checkouts, including uncommitted edits. Supply
+`--src DIR` to select a different directory. With `--src DIR` alone the
+build uses those checkouts with Go workspace mode off. Both local modes
+expect capcompute, aurora-capcompute, aurora-dist, aurora-brains, aurora-ui
+and aurora-gateway in the source directory.
+
+Rebuild writes `bin/<os>-<arch>/`, `programs/`, `BUILD.json` and `SHA256SUMS`.
+These outputs never change the source pins.
 
 ## Releases
 
-`VERSION` names this release, `BUILD.json` what it was built from. A release is
-a `rebuild`, a check, a commit and a `vX.Y.Z` tag.
+Update `VERSION` and the full commit IDs in `dev/upstream.json` for a new
+release. Run `./aurora rebuild` and `./aurora check`, review `BUILD.json`
+and the checksums, then commit and tag `vX.Y.Z`.
 
 From 0.11.0, a skill makes driver instances (`drivers`: name, driver, the
 driver's version, settings, syscalls) in place of `syscalls` grants, and the
