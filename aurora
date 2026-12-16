@@ -29,8 +29,8 @@
 #   ./aurora api METHOD PATH [JSON]   raw call to the /v1 API over the socket
 #   ./aurora check                 a self-test with a fake model: needs no key, touches no data
 #   ./aurora rebuild [--src DIR] [--workspace]
-#                                  build the binaries and the agent for this machine from the
-#                                  sources in DIR (default: the directory above this one)
+#                                  build pinned sources, or local checkouts with --src DIR
+#                                  or --workspace (uses go.work)
 #   ./aurora reset                 stop, and delete every local session (.local/data)
 #   ./aurora mcp …                 optional MCP servers beside Aurora (serena: code by symbols):
 #                                  add, start, stop; ./aurora mcp help
@@ -510,13 +510,10 @@ EOF
   die "the run did not finish; see $dir/dist.log"
 }
 
-# cmd_rebuild builds this machine's binaries and the agent from the sources,
-# then records what they were built from (BUILD.json) and their checksums
-# (SHA256SUMS). Each Go module is built at its own go.mod pins (GOWORK=off),
-# as a release is; --workspace builds the sources' go.work instead. The
-# gateway is Rust: cargo builds it beside the two Go binaries.
-cmd_rebuild() {
-  local src="$(dirname "$ROOT")" workspace=0 repo
+# Keep the release pins separate from BUILD.json, which also records local builds.
+cmd_rebuild() (
+  local src="" workspace=0 repo commit state stage
+  local sources=() cargo_flags=(--release) go_flags=(-trimpath -ldflags "-s -w")
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --src) src="${2:?--src needs a directory}"; shift 2 ;;
@@ -524,48 +521,54 @@ cmd_rebuild() {
       *) die "rebuild takes --src DIR and --workspace" ;;
     esac
   done
-  src="$(cd "$src" && pwd)"
-  for repo in "${SOURCES[@]}"; do [[ -d "$src/$repo" ]] || die "no $repo in $src: clone the sources next to this repository, or pass --src"; done
   export PATH="/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:$HOME/.cargo/bin:$HOME/go/bin:$PATH"
   command -v go >/dev/null || die "rebuild needs Go"
-  command -v cargo >/dev/null || die "rebuild needs Rust (rustup, with the wasm32-wasip1 target)"
+  command -v cargo >/dev/null || die "rebuild needs Rust with the wasm32-wasip1 target"
   export GOPRIVATE="${GOPRIVATE:-github.com/aurora-capcompute/*}" CGO_ENABLED=1
-  [[ $workspace == 1 ]] && export GOWORK="$src/go.work" || export GOWORK=off
+  mkdir -p "$ROOT/.cache"
+  stage="$(mktemp -d "$ROOT/.cache/build.XXXXXXXX")"
+  trap 'rm -rf "$stage"' EXIT
+  mkdir -p "$stage/bin" "$stage/programs"
 
+  if [[ $workspace == 1 || -n $src ]]; then
+    src="$(cd "${src:-$(dirname "$ROOT")}" && pwd)"
+    [[ $workspace == 1 ]] && export GOWORK="$src/go.work" || export GOWORK=off
+    for repo in "${SOURCES[@]}"; do
+      [[ -d "$src/$repo" ]] || die "missing $repo in $src"
+      commit="$(git -C "$src/$repo" rev-parse HEAD)" || die "$repo has no commit"
+      if [[ -n "$(git -C "$src/$repo" status --porcelain)" ]]; then state=dirty; else state=clean; fi
+      sources+=("$repo" "$commit" "$state")
+    done
+  else
+    . "$ROOT/dev/pinned.sh"
+    pinned_environment
+    src="$stage/src"
+    for repo in aurora-dist aurora-brains aurora-ui aurora-gateway; do
+      commit="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$ROOT/dev/upstream.json" "$repo")"
+      export_pin "$repo" "$commit" "$src/$repo"
+      sources+=("$repo" "$commit" clean)
+    done
+    cargo_flags+=(--locked)
+    go_flags+=(-mod=readonly -buildvcs=false)
+  fi
+
+  # Remap paths in panic messages, including caches outside the home directory.
+  export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/home"$'\037'"--remap-path-prefix=$(rustc --print sysroot)=/rust"$'\037'"--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"$'\037'"--remap-path-prefix=$src=/src"
   say "building the agent (aurora-brains → wasm)"
-  # Rust keeps source paths for its panic messages: map the builder's home
-  # and sources to neutral ones, so a released wasm names no one's machine.
-  (cd "$src/aurora-brains" &&
-   RUSTFLAGS="--remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$src=/src --remap-path-prefix=$HOME=/home" \
-   sh programs/agent/build.sh >/dev/null)
-  mkdir -p "$PROGRAMS" "$BIN" "$LOCAL"
-  cp "$src/aurora-brains/programs/agent/dist/agent.wasm" "$src/aurora-brains/programs/agent/dist/agent.json" "$PROGRAMS/"
+  (cd "$src/aurora-brains" && cargo build "${cargo_flags[@]}" --target wasm32-wasip1 -p agent)
+  cp "${CARGO_TARGET_DIR:-$src/aurora-brains/target}/wasm32-wasip1/release/agent.wasm" "$stage/programs/"
+  cp "$src/aurora-brains/programs/agent/interface.json" "$stage/programs/agent.json"
 
   say "building aurora-dist and aurora-ui for $(platform)"
-  (cd "$src/aurora-dist" && go build -trimpath -ldflags "-s -w" -o "$BIN/aurora-dist" ./cmd/aurora-dist)
-  (cd "$src/aurora-ui" && go build -trimpath -ldflags "-s -w" -o "$BIN/aurora-ui" .)
-  rm -f "$BIN/aurora-debug-ui" # the name before the rename
-
-  # The gateway is the one Rust binary (iroh): cargo builds it from its crate.
-  # Rust keeps source paths for its panic messages, so they are remapped as
-  # the agent's are, that a released binary names no one's machine.
+  go -C "$src/aurora-dist" build "${go_flags[@]}" -o "$stage/bin/aurora-dist" ./cmd/aurora-dist
+  go -C "$src/aurora-ui" build "${go_flags[@]}" -o "$stage/bin/aurora-ui" .
   say "building aurora-gateway (Rust)"
-  (cd "$src/aurora-gateway" &&
-   RUSTFLAGS="--remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$src=/src --remap-path-prefix=$HOME=/home" \
-   cargo build --release)
-  cp "$src/aurora-gateway/target/release/aurora-gateway" "$BIN/aurora-gateway"
+  (cd "$src/aurora-gateway" && cargo build "${cargo_flags[@]}")
+  cp "${CARGO_TARGET_DIR:-$src/aurora-gateway/target}/release/aurora-gateway" "$stage/bin/"
 
-  local sources=() repo_dir commit state
-  for repo in "${SOURCES[@]}"; do
-    repo_dir="$src/$repo"
-    commit="$(git -C "$repo_dir" rev-parse HEAD 2>/dev/null)" ||
-      die "$repo has no commit: BUILD.json records what each binary was built from, so commit the sources first"
-    if [[ -n "$(git -C "$repo_dir" status --porcelain)" ]]; then state=dirty; else state=clean; fi
-    sources+=("$repo" "$commit" "$state")
-  done
   local pins
-  pins="$(cd "$src/aurora-dist" && go list -m -f '{{.Path}} {{.Version}}' github.com/aurora-capcompute/aurora-capcompute github.com/aurora-capcompute/capcompute 2>/dev/null)" || :
-  python3 - "$ROOT/BUILD.json" "$(cat "$ROOT/VERSION")" "$(platform)" "$workspace" "$(go env GOVERSION)" "$(rustc --version | cut -d' ' -f2)" "$pins" "${sources[@]}" <<'PY'
+  pins="$(cd "$src/aurora-dist" && go list -m -f '{{.Path}} {{.Version}}' github.com/aurora-capcompute/aurora-capcompute github.com/aurora-capcompute/capcompute)"
+  python3 - "$stage/BUILD.json" "$(cat "$ROOT/VERSION")" "$(platform)" "$workspace" "$(go env GOVERSION)" "$(rustc --version | cut -d' ' -f2)" "$pins" "${sources[@]}" <<'PY'
 import datetime, json, sys
 out, version, platform, workspace, go, rust, pins, *repos = sys.argv[1:]
 sources = {repos[i]: {"commit": repos[i + 1], "uncommitted_changes": repos[i + 2] == "dirty"} for i in range(0, len(repos), 3)}
@@ -577,9 +580,15 @@ json.dump({"version": version, "platform": platform,
            "sources": sources, "aurora_dist_pins": pinned}, open(out, "w"), indent=2)
 open(out, "a").write("\n")
 PY
+  # A failed fetch or compilation leaves the installed release intact.
+  mkdir -p "$PROGRAMS" "$BIN"
+  mv -f "$stage/bin/"* "$BIN/"
+  mv -f "$stage/programs/"* "$PROGRAMS/"
+  mv -f "$stage/BUILD.json" "$ROOT/"
+  rm -f "$BIN/aurora-debug-ui" # the name before the rename
   (cd "$ROOT" && shasum -a 256 bin/*/* programs/* > SHA256SUMS)
   say "built $(platform): $(du -sh "$BIN" | cut -f1) of binaries; BUILD.json and SHA256SUMS updated"
-}
+)
 
 # ---- Aurora working on itself ----------------------------------------------
 
