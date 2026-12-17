@@ -5,11 +5,12 @@
     {
       "name": "model",
       "driver": "core.openaiApi",
-      "version": "1.1",
+      "version": "1.4",
       "rerun_unfinished": true,
       "settings": {
         "base_url": "https://api.deepseek.com/beta",
         "strict_tools": true,
+        "supports_thinking": true,
         "api_key": {
           "secret": "LLM_KEY"
         },
@@ -20,6 +21,7 @@
           "deepseek-v4-pro"
         ]
       },
+      "session_settings": ["default_model", "thinking_enabled"],
       "syscalls": [
         {
           "name": "chat"
