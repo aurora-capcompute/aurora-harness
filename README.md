@@ -106,11 +106,24 @@ adds it to the model's requests.
 
 ## Skills
 
+Use the composer's Model and Thinking controls for the current chat.
+The supplied model skill allows two model IDs. Retry reuses the original
+skill version. Restart picks up changes. To edit the defaults or expose
+other options, open **Admin → Skills → model**. Discover lists models
+from the configured provider. Select compatible IDs and save the skill.
+
 A process runs with skills: each makes some driver instances (`"drivers":
 [{"name", "driver", "version", "settings", "syscalls"}]`: `web` is an instance
 of `core.internet`) and tells the model how to use them; the model's tools are
-named after the instances (`web`, `memory__get`). Every process gets every
-skill unless it names some.
+named after the instances (`web`, `memory__get`). A request without a selection uses the
+default set in **Admin → Profiles**. With no default profile, it gets
+all non-opt-in skills. An explicit skill list takes precedence.
+
+To ship a named selection, put a file such as
+`{"skills":["model","memory","docs"]}` in `skills/profiles/reader.json`
+and set `AURORA_DEFAULT_PROFILE=reader` before startup. A saved Admin
+choice takes precedence. Keep alternative implementations of an instance
+in separate profiles.
 
 | Skill | Grants |
 | --- | --- |
@@ -144,8 +157,9 @@ nothing for a name you override. `./aurora restart` after such an edit.
 
 **The agent writes skills too** (`skill-writer`): when no tool fits, it
 proposes a skill; allowed, it is that session's, which its next processes
-get. It asks again to use it in the process it runs, and to make it every
-session's. Each approval shows what the skill would let it do. It may write
+get. It asks separately to use the skill in the running process or to restore
+an earlier revision for this session. To share a revision, open **Admin → Skills**
+and select **Make default for all sessions**. The agent may write
 only skills that make instances of `core.internet` and `core.httpTemplate`.
 
 **Another model:** copy `skills/model.json` to `skills.overrides/model.json` and
@@ -292,9 +306,10 @@ From 0.12.0, each skill is a log of versions and the newest is the default:
 pins are gone, and the directory `skills.local/` is now `skills.overrides/`
 (rename yours). The skill store of 0.11.0 is not read: remove
 `.local/data/skills/` before the first start. The agent's `core.skills` is
-2.0: `propose` makes a skill its session's, `request_skill` adds one to its
-process, `store_skill` makes one every session's, each approved; a skill of
-your own that grants `core.skills` 1.0 is invalid. `advisor` and `speech` are
+now 2.1. `propose` saves a skill in the calling session, `request_skill` adds it
+to the process and `store_skill` selects a revision for this session only.
+All three require approval in the bundled skill. Skills that grant
+`core.skills` 1.0 are invalid. `advisor` and `speech` are
 gone: their instructions are the `model` skill's.
 
 ## License

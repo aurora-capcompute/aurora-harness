@@ -14,10 +14,10 @@
 #   ./aurora logs [dist|ui|gateway]   follow a log (default dist)
 #   ./aurora ask [-c] [-p PROGRAM] [-s SKILL,…] [-H] "…"
 #                                  run once: -c continues the last session, -s names the
-#                                  skills (default every one), -H reads no history
+#                                  skills (default selection if omitted), -H reads no history
 #   ./aurora steer "…"             tell the last session's running agent, which reads it
 #                                  before its next step
-#   ./aurora skills                list the skills new processes get, each at its default version
+#   ./aurora skills                list the installed skills at their latest versions
 #   ./aurora skills add FILE       append FILE (NAME.json) as NAME's newest version
 #   ./aurora skills use NAME HASH  append an older version of NAME again, as its newest
 #   ./aurora skills rm NAME        remove NAME: new processes stop getting it
@@ -116,6 +116,7 @@ skills() {
   local dir="$LOCAL/skills" file
   rm -rf "$dir"; mkdir -p "$dir" "$AURORA_SKILLS_OVERRIDES"
   for file in "$ROOT"/skills/*.json; do ln -s "$file" "$dir/"; done
+  if [[ -d "$ROOT/skills/profiles" ]]; then ln -s "$ROOT/skills/profiles" "$dir/"; fi
   echo "$dir"
 }
 
@@ -228,6 +229,7 @@ cmd_up() {
   say "starting aurora-dist (socket $SOCK)"
   local dist_flags=(-docs "$ROOT/docs" -skills-overrides "$AURORA_SKILLS_OVERRIDES")
   [[ $admin == 1 ]] && dist_flags+=(-admin)
+  if [[ -n ${AURORA_DEFAULT_PROFILE:-} ]]; then dist_flags+=(-default-profile "$AURORA_DEFAULT_PROFILE"); fi
   start_dist "$DATA" "$skills_dir" "$LOCAL/logs/dist.log" "$RUN/dist.pid" "${dist_flags[@]}"
 
   local ui_flags=()
@@ -650,7 +652,7 @@ for template in sorted(glob.glob(os.path.join(root, "dev", "skills", "*.json")))
     print("› " + name + ": written", file=sys.stderr)
 print("› repositories: " + " ".join(repos), file=sys.stderr)
 PY
-  say "./aurora restart loads them; a process names them (-s dev-git,dev-build,dev-harness,dev-workflow,…) or gets every skill"
+  say "./aurora restart loads them; a process names them (-s dev-git,dev-build,dev-harness,dev-workflow,…) or uses the server default"
 }
 
 # ---- the gateway's commands -----------------------------------------------
