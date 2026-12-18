@@ -130,7 +130,7 @@ in separate profiles.
 | `model` | DeepSeek, one connection: the model the agent runs on (`deepseek-flash`, strict tool calls, at its beta endpoint); the one it consults on a hard step (`deepseek-v4-pro`, `model__ask`, which reads the conversation so far); what you say (a recording, or a dropped audio file) as text (`stt`), a dropped picture described (`describe`), and an answer read aloud (`tts`) |
 | `web` | `GET` on any public web page or API |
 | `browser` | a real Firefox in a window: pages, snapshots, clicks, fields and keys; it hands the browser to you to sign in ([The browser](#the-browser)) |
-| `memory` | the session's scratch memory, where large results are saved |
+| `memory` | a read-only ledger of visible tool calls and versioned notes for findings and follow-ups |
 | `artifacts` | files the agent makes for you (an HTML page, a document, data, an SVG picture): shown small in the chat and full screen on a click, with every version in the session's Artifacts |
 | `docs` | the Markdown documents in `docs/`, and saving a lesson there (a person approves each) |
 | `gate` | asking a person to approve before going on |
