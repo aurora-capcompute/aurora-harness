@@ -1,21 +1,21 @@
 {
   "version": "0.14.0-dev",
   "platform": "darwin-arm64",
-  "built": "2026-12-17T15:42:27Z",
+  "built": "2026-12-18T19:21:30Z",
   "workspace": false,
   "go": "go1.27.0",
   "rust": "1.96.0",
   "sources": {
     "aurora-dist": {
-      "commit": "58550931bc7b14278e4b77bb963112cca37e3d17",
+      "commit": "100cd6b1527cf44aade00a798898bbd44692b3ac",
       "uncommitted_changes": false
     },
     "aurora-brains": {
-      "commit": "bb5b79d80d436ca6a304af794bbf48f1092a0ece",
+      "commit": "243e1466a74408df592542234e51560c00b4a146",
       "uncommitted_changes": false
     },
     "aurora-ui": {
-      "commit": "3224145ef5e694bf53bc260eb268db2e11fe0c49",
+      "commit": "ec5eb163f614e040da18a68e20dcb6b2f1077c37",
       "uncommitted_changes": false
     },
     "aurora-gateway": {
@@ -24,7 +24,7 @@
     }
   },
   "aurora_dist_pins": {
-    "github.com/aurora-capcompute/aurora-capcompute": "v0.0.0-20261217154017-4f121661e869",
+    "github.com/aurora-capcompute/aurora-capcompute": "v0.0.0-20261218192031-a54d4dc8c411",
     "github.com/aurora-capcompute/capcompute": "v0.0.0-20261209144137-2f139d0ffd09"
   }
 }
