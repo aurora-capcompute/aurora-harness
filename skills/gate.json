@@ -1,6 +1,6 @@
 {
   "description": "Ask a person to approve before going on",
-  "instructions": "Before an action that a person should confirm, or to ask a yes-or-no question, call gate with a message that says what the person approves. The call waits until the person decides. An approval answers {\"approved\":true}. A denial fails the call, and a note from the person is a new instruction.",
+  "instructions": "Ask for a decision only when the next tool does not already require approval for that same decision. Explain exactly what the person would approve. Wait for the answer. A denial fails the call. Respect it and any instructions in the reply.",
   "drivers": [
     {
       "name": "gate",

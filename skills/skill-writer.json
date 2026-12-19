@@ -1,11 +1,11 @@
 {
   "description": "Write a skill when none of your tools fits the task, and ask a person to allow it",
-  "instructions": "When the task needs something none of your tools can do:\n1. List the skills this session has (skills list): each by its name, newest revision and what it is for.\n2. If one fits but is not among your tools, ask to use it (request_skill with its name).\n3. If none fits, write one (propose): a short name, what it is for, instructions for using it, and the narrowest grants that do the job: only the hosts, methods and operations the task needs, and require_approval kept on for anything that changes something. A person decides; allowed, it is this session's, and propose answers its name and revision. Refused as not checking, fix what it says and propose again.\n4. Ask to use it in this process (request_skill with its name). Once allowed, your tools change: read them again before your next call.\n5. Proposals are already saved in this session. Use store_skill with a name and revision only to select an existing revision for future processes here. Only a person can promote a skill to all sessions in Admin > Skills.\nNever ask for a skill to get around something a person denied.",
+  "instructions": "Check skills__list before writing a new skill. If an installed skill fits, use skills__request_skills with its exact name and revision. Never bypass a denial.\nCall writer__propose with a short name, description, instructions and drivers. For guidance alone use an empty drivers array. Use only the permitted driver schemas and the narrowest destinations and methods needed. Require approval for sensitive access and changes. Explain permissions and side effects before approval. Never include credentials.\nApproval saves a session revision. Ask separately to activate it with skills__request_skills using the returned name and revision. Check your updated tools before use. Use writer__store_skill only to select an existing revision for this session. Only the operator can promote a skill in Admin.",
   "drivers": [
     {
-      "name": "skills",
+      "name": "writer",
       "driver": "core.skills",
-      "version": "2.1",
+      "version": "2.3",
       "settings": {
         "may_grant": [
           "core.internet",
@@ -14,14 +14,7 @@
       },
       "syscalls": [
         {
-          "name": "list"
-        },
-        {
           "name": "propose",
-          "require_approval": true
-        },
-        {
-          "name": "request_skill",
           "require_approval": true
         },
         {

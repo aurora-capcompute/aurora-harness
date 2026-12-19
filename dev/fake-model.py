@@ -10,8 +10,8 @@ It answers the agent deterministically from the last user message:
   - contains "abort":    opens a section (sys_begin), fetches https://example.com/,
                          then calls sys_abort, twice, before answering: the process
                          gets three revisions, each forked at the section's start
-  - contains "skill":    proposes a skill (skills__propose) that reads
-                         example.org, asks to use it (skills__request_skill),
+  - contains "skill":    proposes a skill (writer__propose) that reads
+                         example.org, asks to use it (skills__request_skills),
                          and once allowed answers with the tools it has
   - contains "page" or "table": saves an artifact (artifacts__save): an HTML
                          page "demo page", or a CSV "demo table", which saying it
@@ -87,6 +87,9 @@ def artifact(text, messages):
 
 def reply(body):
     messages = body.get("messages", [])
+    # Host notifications after a grant change are not a new request.
+    messages = [m for m in messages if not (m.get("role") == "user" and
+                str(m.get("content", "")).startswith(("Note from the host:", "[Host reminder]")))]
     user = next((m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), "")
     text = str(user).lower()
     # The advisor reads the agent's whole conversation: it is answered before
@@ -99,7 +102,7 @@ def reply(body):
         if tool is None:
             return call("sys_begin", {})
         if tool == "sys_begin":
-            return call("web", {"method": "GET", "url": "https://example.com/"})
+            return call("web__GET", {"url": "https://example.com/"})
         if ABORTS["count"] < 2:
             ABORTS["count"] += 1
             return call("sys_abort", {"reason": "the page did not settle it; running the section again"})
@@ -116,20 +119,21 @@ def reply(body):
         last = messages[-1] if messages else {}
         if last.get("role") != "tool":
             # The skill is propose's lone argument: the agent's tool takes it bare.
-            return call("skills__propose", {
+            return call("writer__propose", {
                 "name": "example-org", "description": "Read example.org",
                 "instructions": "GET https://example.org/ for the page.",
-                "drivers": [{"name": "example", "driver": "core.internet", "version": "1.0", "syscalls": [{"methods": ["GET"], "domain": "example.org"}]}]})
-        if last.get("name") == "skills__propose":
-            # The agent keeps a result in its scratch: the name is in its value.
+                "drivers": [{"name": "example", "driver": "core.internet", "version": "2.0", "syscalls": [{"name": "GET", "domains": [{"domain": "example.org"}]}]}]})
+        if last.get("name") == "writer__propose":
+            # Use the exact version returned by the approved proposal.
             try:
                 content = json.loads(last.get("content") or "{}").get("content", {})
-                name = content.get("name") or content.get("value", {}).get("name", "")
+                proposal = content if content.get("name") else content.get("value", {})
+                name, revision = proposal.get("name"), proposal.get("revision")
             except (ValueError, AttributeError):
                 name = ""
-            if not name:
+            if not name or not revision:
                 return {"role": "assistant", "content": "The skill was refused: " + str(last.get("content"))[:300]}
-            return call("skills__request_skill", {"name": name})
+            return call("skills__request_skills", {"skills": [{"name": name, "revision": revision}]})
         tools = [t.get("function", {}).get("name", "") for t in body.get("tools", [])]
         return {"role": "assistant", "reasoning_content": "The skill was decided.",
                 "content": "Skill asked for. My tools now: " + ", ".join(sorted(tools))}
@@ -140,7 +144,7 @@ def reply(body):
         return {"role": "assistant", "reasoning_content": "I should fetch " + url + " and check my scratch memory.",
                 "content": "Let me look that up.",
                 "tool_calls": [
-                    {"id": "call_1", "type": "function", "function": {"name": "web", "arguments": json.dumps({"method": "GET", "url": url})}},
+                    {"id": "call_1", "type": "function", "function": {"name": "web__GET", "arguments": json.dumps({"url": url})}},
                     {"id": "call_2", "type": "function", "function": {"name": "memory__list", "arguments": json.dumps({})}}]}
     return {"role": "assistant", "reasoning_content": "A direct question; no tools needed.",
             "content": "**Fake answer** to: " + str(user)[-80:]}

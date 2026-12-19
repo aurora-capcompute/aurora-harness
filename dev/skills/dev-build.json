@@ -1,6 +1,6 @@
 {
   "description": "Build and test Aurora's sources: go vet and test per module, cargo test per crate, the whole suite, the agent, and the harness's binaries from the checkouts",
-  "instructions": "Use build with these operations to check a change to Aurora's sources (@WORKSPACE@) before it is committed or run: go-vet and go-test in the module you changed (pkg narrows it, such as ./internal/agent/...), cargo-test in a Rust crate, then test-all before a commit that spans modules. rebuild builds the harness's binaries and the agent from the checkouts; aurora-restart then runs them. A failing test is read, fixed and run again, never skipped.",
+  "instructions": "Use build with these operations to check a change to Aurora's sources (@WORKSPACE@) before running it: go-vet and go-test in the module you changed (pkg narrows it, such as ./internal/agent/...), cargo-test in a Rust crate, then test-all for changes that span modules. rebuild builds the harness's binaries and the agent from the checkouts; aurora-restart then runs them. A failing test is read, fixed and run again, never skipped.",
   "drivers": [
     {
       "name": "build",

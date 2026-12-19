@@ -1,0 +1,24 @@
+{
+  "description": "Discover installed skills and activate the skills needed for this session.",
+  "instructions": "Use skills__list when you need a tool or specialist guidance. The list describes available skills, not active permissions. Use the smallest useful set. For software work look for code-collaboration and, when needed, an installed repository or IDE skill. For an investigation look for investigation and the relevant sources. If no installed skill fits, ask for skill-writer.\nCall skills__request_skills with a skills array of exact name and revision pairs from the list or an approved proposal. Explain why each is needed. Wait for approval, then check your updated tools and instructions. Approved additions remain active on this branch with the same profile. Never bypass a denial.\nWhen finished with an addition, call skills__remove_skills alone with its name in names. Removal requires approval and drops the tools and instructions on this branch. It cannot remove base skills or erase prior observations.",
+  "drivers": [
+    {
+      "name": "skills",
+      "driver": "core.skills",
+      "version": "2.3",
+      "syscalls": [
+        {
+          "name": "list"
+        },
+        {
+          "name": "request_skills",
+          "require_approval": true
+        },
+        {
+          "name": "remove_skills",
+          "require_approval": true
+        }
+      ]
+    }
+  ]
+}

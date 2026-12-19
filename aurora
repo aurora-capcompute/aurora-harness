@@ -37,7 +37,7 @@
 #
 # Aurora working on itself (dev/skills/):
 #   ./aurora dev install [--workspace DIR] [--force]
-#                                  write the skills for it: git in the checkouts, build and
+#                                  write the skills for it: build and
 #                                  test, its own status, logs, API and restart, and how to
 #                                  work; DIR holds the sources (default: above this one)
 #   ./aurora dev remove            remove them
@@ -225,9 +225,15 @@ cmd_up() {
   [[ -f "$LOCAL/audit.key" ]] || (umask 077; openssl rand -hex 32 > "$LOCAL/audit.key")
   export AURORA_AUDIT_KEY_FILE="$LOCAL/audit.key"
   local skills_dir; skills_dir="$(skills)"
+  local opt_in="$skills_dir/opt-in"
+  mkdir "$opt_in"
+  python3 -I "$ROOT/dev/local_skills.py" "$opt_in"
+  if [[ $gateway == 1 && -f "$opt_in/intellij-idea.json" ]]; then
+    die "IntelliJ access requires ./aurora up --no-gateway"
+  fi
 
   say "starting aurora-dist (socket $SOCK)"
-  local dist_flags=(-docs "$ROOT/docs" -skills-overrides "$AURORA_SKILLS_OVERRIDES")
+  local dist_flags=(-docs "$ROOT/docs" -skills-opt-in "$opt_in" -skills-overrides "$AURORA_SKILLS_OVERRIDES")
   [[ $admin == 1 ]] && dist_flags+=(-admin)
   if [[ -n ${AURORA_DEFAULT_PROFILE:-} ]]; then dist_flags+=(-default-profile "$AURORA_DEFAULT_PROFILE"); fi
   start_dist "$DATA" "$skills_dir" "$LOCAL/logs/dist.log" "$RUN/dist.pid" "${dist_flags[@]}"
@@ -380,9 +386,11 @@ cmd_skills() {
       python3 -c '
 import json, sys
 for s in json.load(sys.stdin):
-    line = s["name"] + " @" + (s.get("version") or "")[:8] + ": " + (s.get("description") or "") + "  [" + (", ".join(g["name"] + ":" + g["driver"] for g in s["grants"]) or "no grants") + "]"
-    if s.get("error"):
-        line += "  ✗ " + s["error"]
+    line = s["name"] + " @" + (s.get("version") or "")[:8] + ": " + (s.get("description") or "") + "  [" + (", ".join(g["name"] + ":" + g["driver"] for g in (s.get("grants") or [])) or "no grants") + "]"
+    if s.get("opt_in"):
+        line += " (opt-in)"
+    if s.get("error") or s.get("invalid"):
+        line += "  ✗ " + (s.get("error") or s["invalid"])
     print(line)' <<<"$out" ;;
     add)
       local file="${2:?skills add FILE}" name body
@@ -494,12 +502,30 @@ EOF
   trap check_cleanup EXIT
   say "starting a throwaway aurora-dist with the fake model"
   export AURORA_SECRET_LLM_KEY=check
-  mkdir -p "$dir/docs"
-  start_dist "$dir/data" "$skills_dir" "$dir/dist.log" "$dir/dist.pid" -docs "$dir/docs"
+  # Compile the integrations with disposable bindings. Do not invoke them.
+  mkdir -p "$dir/docs" "$dir/repo/.git" "$dir/opt-in"
+  local fixture_repo=""
+  [[ -x /usr/bin/sandbox-exec ]] && fixture_repo="$dir/repo"
+  HOME="$dir" AURORA_IDEA_PORT=12345 AURORA_TWG_PATH=/usr/bin/false AURORA_TWG_PROFILE=default AURORA_TWG_SITE= \
+    AURORA_GIT_REPOS="$fixture_repo" python3 -I "$ROOT/dev/local_skills.py" "$dir/opt-in"
+  start_dist "$dir/data" "$skills_dir" "$dir/dist.log" "$dir/dist.pid" -docs "$dir/docs" -skills-opt-in "$dir/opt-in"
   SOCK="$dir/data/aurora.sock"
+  api GET /v1/skills | python3 -c '
+import json, sys
+skills = json.load(sys.stdin)
+for skill in skills:
+    error = skill.get("error") or skill.get("invalid")
+    if error:
+        sys.exit(skill["name"] + ": " + error)
+expected = {"atlassian", "intellij-idea"}
+if sys.argv[1]:
+    expected.add("git")
+if {s["name"] for s in skills if s.get("opt_in")} != expected:
+    sys.exit("unexpected opt-in skills")' "$fixture_repo"
+
   local session proc snap status
   session="$(api POST /v1/sessions '{}' | json 'd["session"]["id"]')"
-  proc="$(api POST "/v1/sessions/$session/processes" '{"input":"Say hello.","skills":["model"]}' | json 'd["id"]')"
+  proc="$(api POST "/v1/sessions/$session/processes" '{"input":"Say hello."}' | json 'd["id"]')"
   for _ in $(seq 1 60); do
     snap="$(api GET "/v1/processes/$proc")"
     status="$(json 'd["status"]' <<<"$snap")"
@@ -635,7 +661,7 @@ env = {
     "PATH": ":".join(["/opt/homebrew/opt/rustup/bin", home + "/go/bin", home + "/.cargo/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]),
     "GIT_TERMINAL_PROMPT": "0", "GIT_PAGER": "cat", "GOPRIVATE": "github.com/aurora-capcompute/*",
 }
-fill = {"@REPOS@": json.dumps(repos), "@REPOS_SH@": " ".join(repos), "@GO_MODULES@": json.dumps(go or repos[:1]),
+fill = {"@GO_MODULES@": json.dumps(go or repos[:1]),
         "@CRATES@": json.dumps(crates or repos[:1]), "@ENV@": json.dumps(env), "@WORKSPACE@": ws, "@ROOT@": root}
 for template in sorted(glob.glob(os.path.join(root, "dev", "skills", "*.json"))):
     text = open(template).read()
@@ -652,7 +678,7 @@ for template in sorted(glob.glob(os.path.join(root, "dev", "skills", "*.json")))
     print("› " + name + ": written", file=sys.stderr)
 print("› repositories: " + " ".join(repos), file=sys.stderr)
 PY
-  say "./aurora restart loads them; a process names them (-s dev-git,dev-build,dev-harness,dev-workflow,…) or uses the server default"
+  say "./aurora restart loads them; a process names them (-s dev-build,dev-harness,dev-workflow,dev-android) or uses the server default"
 }
 
 # ---- the gateway's commands -----------------------------------------------

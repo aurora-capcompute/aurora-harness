@@ -39,7 +39,7 @@ Then chat with the agent in the UI, or from the terminal:
 | `./aurora up [--no-gateway] [--no-admin]` | start aurora-dist, the [gateway](#other-instances-the-gateway) and the UI in the background, and open the UI. The UI edits the skills from this machine (the admin), never through the gateway, as the phone app does: whoever runs Aurora here is its admin. `--no-gateway` leaves the gateway out and `--no-admin` (or `AURORA_ADMIN=0` in `.env`) the admin; a restart keeps either choice |
 | `./aurora down`, `restart`, `status` | stop, restart as it was (picks up `.env` changes), show what runs |
 | `./aurora logs [dist\|ui\|gateway]` | follow a log |
-| `./aurora ask [-c] [-p PROGRAM] [-s SKILL,…] [-H] "…"` | run once and print the answer: `-c` continues the last session, `-s` names the skills (default every one), `-H` reads no history |
+| `./aurora ask [-c] [-p PROGRAM] [-s SKILL,…] [-H] "…"` | run once and print the answer: `-c` continues the last session, `-s` names the skills (defaults to the active profile or all non-opt-in skills), `-H` reads no history |
 | `./aurora steer "…"` | tell the last session's running agent something: it reads it before its next step (in the UI, Send becomes Steer while a run works) |
 | `./aurora skills`, `tasks` | list the skills, or the calls waiting for approval |
 | `./aurora archive SESSION…`, `archive --idle 30d`, `unarchive SESSION…` | archive sessions that run nothing (by id or name; `--idle`: every one idle that many days): compressed, out of memory and read-only until unarchived, as they were |
@@ -60,16 +60,15 @@ sources (the checkouts beside this repository, or `--workspace DIR`):
 
 | Skill | Gives the agent |
 | --- | --- |
-| `dev-git` | every checkout's state, history, diffs and commits; commit locally (stages everything); pull fast-forward; push and discard ask a person |
 | `dev-build` | `go vet` and `go test` per module, `cargo test` per crate, the whole suite, the agent, and `rebuild --workspace` |
 | `dev-harness` | its own status, logs and `/v1` API (GET), the self-test, and a restart a few seconds after the call answers: the run goes on after it |
-| `dev-workflow` | how to work: read, change, test, rebuild, restart, look at the UI, commit |
+| `dev-workflow` | how to work: read, change, test, rebuild, restart, look at the UI, report results |
 | `dev-android` | aurora-android: the core's tests, the APK, the emulator, the app on it (launch, screen, tap, type, log), the phone's own API, all through `aurora-android/dev/android.sh` |
 
 With Serena (`./aurora mcp serena add ..`) it reads and edits the code by
 symbols. `./aurora restart` loads the skills; `./aurora dev remove` removes
-them. Every command but push and discard runs without asking: give these
-skills only to a run you would let change your checkouts.
+them. These commands run without approval. Enable them only for runs
+you trust to change your checkouts.
 
 ## Other instances: the gateway
 
@@ -115,7 +114,7 @@ from the configured provider. Select compatible IDs and save the skill.
 A process runs with skills: each makes some driver instances (`"drivers":
 [{"name", "driver", "version", "settings", "syscalls"}]`: `web` is an instance
 of `core.internet`) and tells the model how to use them; the model's tools are
-named after the instances (`web`, `memory__get`). A request without a selection uses the
+named after the instances (`web__GET`, `memory__get`). A request without a selection uses the
 default set in **Admin → Profiles**. With no default profile, it gets
 all non-opt-in skills. An explicit skill list takes precedence.
 
@@ -128,15 +127,42 @@ in separate profiles.
 | Skill | Grants |
 | --- | --- |
 | `model` | DeepSeek, one connection: the model the agent runs on (`deepseek-flash`, strict tool calls, at its beta endpoint); the one it consults on a hard step (`deepseek-v4-pro`, `model__ask`, which reads the conversation so far); what you say (a recording, or a dropped audio file) as text (`stt`), a dropped picture described (`describe`), and an answer read aloud (`tts`) |
-| `web` | `GET` on any public web page or API |
+| `web` | `GET` and `HEAD` on public pages and APIs. Private data labels trigger approval. |
 | `browser` | a real Firefox in a window: pages, snapshots, clicks, fields and keys; it hands the browser to you to sign in ([The browser](#the-browser)) |
 | `memory` | a read-only ledger of visible tool calls and versioned notes for findings and follow-ups |
 | `artifacts` | files the agent makes for you (an HTML page, a document, data, an SVG picture): shown small in the chat and full screen on a click, with every version in the session's Artifacts |
 | `docs` | the Markdown documents in `docs/`, and saving a lesson there (a person approves each) |
 | `gate` | asking a person to approve before going on |
+| `skill-loader` | list skills and request or remove session additions in one approval per batch |
+| `progress` | report material findings during a run |
+| `further-steps` | suggest the remaining checks when evidence is incomplete |
 | `skill-writer` | writing a skill when none fits, and asking you to allow it (`core.skills`) |
-| `solution-finding` | none. Compares approaches against the same constraints and uses sections to revisit failed approaches when the runtime supports abort history |
-| `evidence`, `incident-investigation`, `technical-writing` | no capability: how to weigh evidence, investigate a failure, and write an answer |
+| `code-collaboration` | instructions only. Guides software design, implementation, debugging, refactoring and review |
+| `investigation` | instructions only. Checks claims, tests explanations and compares solutions using evidence and repeatable checks |
+| `writing` | instructions only. Applies ASD-STE100 principles to technical answers and rewrites. Preserves meaning, uncertainty and requirements |
+
+Include `skill-loader` in a custom profile to let the agent ask for additional
+skills. It can release approved additions on that branch. Base skills stay
+active. Include the loader alongside `skill-writer` for proposal activation.
+
+### Optional host integrations
+
+Configure only the tools you want in your local settings file and restart.
+The launcher generates bindings in `.local/skills/opt-in/`. Each integration
+needs explicit selection or an approved request. Every call needs approval.
+Removing the setting and restarting stops supplying that integration.
+
+| Skill | Setting | Access |
+| --- | --- | --- |
+| `git` | `AURORA_GIT_REPOS` | Colon-separated absolute paths to trusted Git checkouts. Read local history, tracked files, staged and working changes with macOS sandbox-exec. No fetch or writes. |
+| `intellij-idea` | `AURORA_IDEA_PORT` | IntelliJ MCP on loopback at the configured port, path `/stream`. Navigate, inspect, edit and refactor. Start with `./aurora up --no-gateway`. |
+| `atlassian` | `AURORA_TWG_PATH` | Absolute path to an authenticated TWG executable. Search and read Jira and Confluence. Optional `AURORA_TWG_PROFILE` and `AURORA_TWG_SITE` select an account and site. |
+
+Review each target before approval. Git history, file contents and issue
+text can contain secrets. Tool results enter the journal and may reach the
+model. Use trusted repositories and an account scoped to the data you need.
+Opt-in controls the initial selection. A peer with control access may still
+request tools. Use `--no-gateway` for local-only operation.
 
 **Skills are logs.** Each skill name keeps every version it had, in order
 (`.local/data/skills/<name>/`), and new processes get the newest. A running
@@ -237,19 +263,16 @@ which it drives over WebDriver BiDi. It opens pages, reads them, takes a
 snapshot of what can be acted on, clicks, fills and types; each element is
 outlined before it acts. When a page needs you (a sign-in, a captcha, a
 payment), it hands the browser over: you do it, then answer its question in
-the UI or Slack, with a note if you like, and it goes on. Filling a whole form
-asks first. It needs Firefox (`brew install --cask firefox`), found where it
+the UI or Slack, with a note if you like, and it goes on. Clicking, filling a field or form, typing and pressing a key
+require approval. It needs Firefox (`brew install --cask firefox`), found where it
 installs or at `$AURORA_FIREFOX`.
 
-- **One profile, kept.** The browser's profile is `.local/data/browser/profile/`:
-  a sign-in you make there lasts for later runs. Each Aurora session has its own
-  tabs.
+- **Separate sessions.** Each session has its own tabs and cookies. A sign-in
+  stays in that session.
 - **Public pages only**, like the `web` skill: it refuses this machine's and private
   networks' addresses, for every request a page makes. A skill of yours in
   `skills.overrides/browser.json` with `"allow_private_network": true` lets it open
-  them, Aurora's own UI included; `"headless": true` hides the window, and
-  `"isolate_sessions": true` gives each session cookies of its own (a sign-in
-  then lasts only for that session).
+  them, Aurora's own UI included; `"headless": true` hides the window.
 
 ## Safety
 
@@ -257,8 +280,8 @@ installs or at `$AURORA_FIREFOX`.
   (`.local/data/aurora.sock`), the UI on `127.0.0.1`. Whoever can reach
   them is the operator: there is no login.
 - The agent has no ambient access: it can do only what the skills grant. The
-  default `web` skill reads; nothing in the defaults writes outside Aurora
-  except a lesson, which you approve.
+  default `web` skill reads public pages. Browser interactions can change
+  remote state. Review each approval before deciding.
 - Every call is journaled, and the debug view shows each one.
 
 ## Building
