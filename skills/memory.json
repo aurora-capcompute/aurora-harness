@@ -5,6 +5,7 @@
     {
       "name": "memory",
       "driver": "core.scratch",
+      "rerun_unfinished": true,
       "version": "2.0",
       "syscalls": [
         {

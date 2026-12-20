@@ -1,6 +1,6 @@
 {
   "description": "Ask a person to approve before going on",
-  "instructions": "Ask for a decision only when the next tool does not already require approval for that same decision. Explain exactly what the person would approve. Wait for the answer. A denial fails the call. Respect it and any instructions in the reply.",
+  "instructions": "Use the gate only when it is truly needed: before an act that cannot be undone and is done in the person's name (a purchase or payment, sending a message or post, deleting or overwriting their data, accepting terms), or when a choice is the person's to make. Never for routine steps, and never when the next tool already asks for that same decision. Explain exactly what the person would approve. Wait for the answer. A denial fails the call. Respect it and any instructions in the reply.",
   "drivers": [
     {
       "name": "gate",

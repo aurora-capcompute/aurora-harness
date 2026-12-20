@@ -42,6 +42,7 @@ Then chat with the agent in the UI, or from the terminal:
 | `./aurora ask [-c] [-p PROGRAM] [-s SKILL,…] [-H] "…"` | run once and print the answer: `-c` continues the last session, `-s` names the skills (defaults to the active profile or all non-opt-in skills), `-H` reads no history |
 | `./aurora steer "…"` | tell the last session's running agent something: it reads it before its next step (in the UI, Send becomes Steer while a run works) |
 | `./aurora skills`, `tasks` | list the skills, or the calls waiting for approval |
+| `./aurora guard [on\|off]` | the guarded skills, or the everyday defaults again; no argument: which |
 | `./aurora archive SESSION…`, `archive --idle 30d`, `unarchive SESSION…` | archive sessions that run nothing (by id or name; `--idle`: every one idle that many days): compressed, out of memory and read-only until unarchived, as they were |
 | `./aurora api METHOD PATH [JSON]` | a raw call to the `/v1` API |
 | `./aurora check` | a self-test with a fake model: needs no key, touches no data |
@@ -129,29 +130,42 @@ named after the instances (`web__GET`, `memory__get`).
 
 **The base bundle.** A process that names no skills starts with the `base`
 profile (`skills/profiles/base.json`): `model`, `memory`, `writing`,
-`artifacts`, `gate`, `skill-loader` and `skill-writer`. Everything else is
-installed and the skill loader adds it when a task needs it, each with your
-approval: the investigation method (`investigation`, `progress`,
-`further-steps`) when you ask for an investigation or a precise, verified
-answer; `web`, `browser`, `docs`, `code-collaboration`, the host integrations
-and the skills you installed (`dev install`, MCP servers). `docs` stays out
-of the bundle on purpose: reading your documents labels the run `docs_data`,
-and from then on every `web` and `browser` call asks you first, so private
-text can't leave through a URL. To ship another selection, put a file such as
-`{"skills":["model","memory","docs"]}` in `skills/profiles/reader.json` and
-set `AURORA_DEFAULT_PROFILE=reader`; a choice saved in **Admin → Profiles**
+`artifacts`, `web`, `gate`, `skill-loader` and `skill-writer`. Everything else
+is installed and the skill loader adds it when a task needs it, without asking
+you: the investigation method (`investigation`, `progress`, `further-steps`)
+when you ask for an investigation or a precise, verified answer; `browser`,
+`docs`, `code-collaboration`, the host integrations and the skills you
+installed (`dev install`, MCP servers). To ship another selection, put a file
+such as `{"skills":["model","memory","docs"]}` in `skills/profiles/reader.json`
+and set `AURORA_DEFAULT_PROFILE=reader`; a choice saved in **Admin → Profiles**
 takes precedence, and an explicit skill list always does.
+
+**Everyday defaults, guarded when you want.** The shipped skills ask you only
+for what is yours to decide: the agent writing or storing a skill for itself,
+a lesson saved into `docs/`, data from your company's tools (the Atlassian
+integration) going out to the web or the browser, the opt-in integrations' own
+approvals, and the few acts the agent puts to you with `gate`: a purchase or
+payment, sending a message or post, deleting your data, accepting terms. It
+adds skills, browses, clicks and types without asking, and a call cut off by a
+restart (web, memory, artifacts, the model) simply runs again.
+`./aurora guard on` stores the guarded versions of those skills
+(`skills/guarded/`) as their newest, in effect at once: adding a skill and the
+browser's clicks, fields and keys ask first, and once a run has read your
+files or documents, its web and browser calls wait for you, so private text
+cannot leave through a URL. It stays on across restarts and releases;
+`./aurora guard off` brings the everyday defaults back, and `./aurora guard`
+says which each skill has.
 
 | Skill | Grants |
 | --- | --- |
 | `model` | DeepSeek, one connection: the model the agent runs on (`deepseek-flash`, strict tool calls, at its beta endpoint); the one it consults on a hard step (`deepseek-v4-pro`, `model__ask`, which reads the conversation so far); what you say (a recording, or a dropped audio file) as text (`stt`), a dropped picture described (`describe`), and an answer read aloud (`tts`) |
-| `web` | `GET` and `HEAD` on public pages and APIs. Private data labels trigger approval. |
+| `web` | `GET` and `HEAD` on public pages and APIs. Company data (or data marked secret) in the run holds them for your approval; guarded, any private data does. |
 | `browser` | a real Firefox in a window: pages, snapshots, clicks, fields and keys; it hands the browser to you to sign in ([The browser](#the-browser)) |
 | `memory` | a read-only ledger of visible tool calls and versioned notes for findings and follow-ups |
 | `artifacts` | files the agent makes for you (an HTML page, a document, data, an SVG picture): shown small in the chat and full screen on a click, with every version in the session's Artifacts |
 | `docs` | the Markdown documents in `docs/`, and saving a lesson there (a person approves each) |
-| `gate` | asking a person to approve before going on |
-| `skill-loader` | list skills and request or remove session additions in one approval per batch |
+| `gate` | asking you before an act that cannot be undone and is done in your name, or a choice that is yours |
+| `skill-loader` | list skills and add or remove them for the session, without asking (guarded: one approval per batch) |
 | `progress` | report material findings during a run |
 | `further-steps` | suggest the remaining checks when evidence is incomplete |
 | `skill-writer` | writing a skill when none fits, and asking you to allow it (`core.skills`) |
@@ -293,8 +307,10 @@ which it drives over WebDriver BiDi. It opens pages, reads them, takes a
 snapshot of what can be acted on, clicks, fills and types; each element is
 outlined before it acts. When a page needs you (a sign-in, a captcha, a
 payment), it hands the browser over: you do it, then answer its question in
-the UI or Slack, with a note if you like, and it goes on. Clicking, filling a field or form, typing and pressing a key
-require approval. It needs Firefox (`brew install --cask firefox`), found where it
+the UI or Slack, with a note if you like, and it goes on. It clicks, fills and
+types without asking, and asks you (`gate`) before buying, sending or deleting
+anything in your name; with `./aurora guard on`, clicking, filling a field or
+form, typing and pressing a key each require approval. It needs Firefox (`brew install --cask firefox`), found where it
 installs or at `$AURORA_FIREFOX`.
 
 - **Separate sessions.** Each session has its own tabs and cookies. A sign-in

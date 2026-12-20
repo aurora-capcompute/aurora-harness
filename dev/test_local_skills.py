@@ -21,8 +21,10 @@ def refused(probe=True, state=None):
 
 class HostSkillsTest(unittest.TestCase):
     def test_no_implicit_access(self):
+        # Nothing set: no environment, and none of this machine's answers to
+        # ./aurora init (.local/integrations.json).
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"PATH": tmp, "HOME": tmp}, clear=True), \
-                patch.object(local_skills, "TWG_DIRS", []):
+                patch.object(local_skills, "TWG_DIRS", []), patch.object(local_skills, "STATE", Path(tmp) / "integrations.json"):
             self.assertEqual(list(local_skills.configured()), [])
 
     def test_explicit_bindings_and_approval(self):

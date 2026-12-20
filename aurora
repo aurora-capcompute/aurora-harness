@@ -29,6 +29,10 @@
 #   ./aurora skills add FILE       append FILE (NAME.json) as NAME's newest version
 #   ./aurora skills use NAME HASH  append an older version of NAME again, as its newest
 #   ./aurora skills rm NAME        remove NAME: new processes stop getting it
+#   ./aurora guard [on|off]        guarded skills (skills/guarded/): the loader and the
+#                                  browser's actions ask first, and web and browser calls
+#                                  wait for you once a run read your files or documents;
+#                                  off: the everyday defaults again; no argument: which
 #   ./aurora tasks                 list calls waiting for approval
 #   ./aurora archive SESSION…      compress sessions that run nothing, out of memory until
 #                                  unarchived (by id or name); --idle 30d: every session
@@ -342,6 +346,12 @@ cmd_up() {
   start_dist "$DATA" "$skills_dir" "$LOCAL/logs/dist.log" "$RUN/dist.pid" "${dist_flags[@]}"
   [[ $gateway == 1 ]] && { start_gateway || true; }
 
+  # Guarded stays guarded across restarts and releases: a release's changed
+  # file would otherwise become the newest version again.
+  if [[ -f "$LOCAL/guarded" ]]; then
+    if [[ $admin == 1 ]]; then guard_apply on >/dev/null || say "could not apply the guarded skills: ./aurora guard on"
+    else say "guard is on, but without the admin it cannot be applied: ./aurora up without --no-admin"; fi
+  fi
   say "up $(cat "$ROOT/VERSION")$([[ $admin == 1 ]] && echo ", admin on"): skills: $(ls "$skills_dir" | grep '\.json$' | sed 's/\.json//' | tr '\n' ' ')$(ls "$opt_in" | grep '\.json$' | sed 's/\.json//' | sed 's/^/+/' | tr '\n' ' ')"
   [[ "${AURORA_NO_OPEN:-}" == 1 ]] || open "http://$AURORA_UI_ADDR" 2>/dev/null || true
 }
@@ -726,6 +736,51 @@ PY
   say "built $(platform): $(du -sh "$BIN" | cut -f1) of binaries; BUILD.json and SHA256SUMS updated"
 )
 
+# ---- Guarded skills ------------------------------------------------------------
+
+# The shipped skills are everyday defaults: the loader adds skills and the
+# browser acts without asking, and only company data (or data marked secret)
+# holds web and browser calls back. skills/guarded/ holds stricter versions of
+# the same skills; guard on stores them as their newest versions, in effect at
+# once, and off stores the shipped ones again. Storing a version a skill
+# already has appends nothing.
+guard_apply() {
+  local file name
+  for file in "$ROOT"/skills/guarded/*.json; do
+    name="$(basename "$file")"
+    [[ $1 == off ]] && file="$ROOT/skills/$name"
+    cmd_skills add "$file" >/dev/null || return 1
+  done
+}
+
+cmd_guard() {
+  case "${1:-}" in
+    on)
+      guard_apply on || die "could not store the guarded skills (is Aurora up, with the admin?)"
+      touch "$LOCAL/guarded"
+      say "guarded: adding a skill and the browser's actions ask first, and web and browser calls wait for you once a run read your files or documents. ./aurora guard off undoes it" ;;
+    off)
+      guard_apply off || die "could not store the shipped skills (is Aurora up, with the admin?)"
+      rm -f "$LOCAL/guarded"
+      say "everyday defaults: only the decisions that are yours ask (./aurora guard on to guard)" ;;
+    "")
+      local file name current state="everyday"
+      [[ -f "$LOCAL/guarded" ]] && state="guarded"
+      say "guard: $state"
+      for file in "$ROOT"/skills/guarded/*.json; do
+        name="$(basename "$file" .json)"
+        current="$(api GET "/v1/admin/skills/$name")" || continue
+        python3 -c '
+import json, sys
+current = json.loads(json.load(sys.stdin)["file"])
+guarded, shipped = (json.load(open(f)) for f in sys.argv[2:4])
+print("  " + sys.argv[1] + ": " + ("guarded" if current == guarded else "everyday" if current == shipped else "edited"))' \
+          "$name" "$file" "$ROOT/skills/$name.json" <<<"$current"
+      done ;;
+    *) die "guard takes on, off or nothing" ;;
+  esac
+}
+
 # ---- Aurora working on itself ----------------------------------------------
 
 # cmd_dev writes, or removes, the skills Aurora uses to work on its own
@@ -896,6 +951,7 @@ case "${1:-up}" in
   ask)     shift; cmd_ask "$@" ;;
   steer)   shift; cmd_steer "$@" ;;
   skills)  shift; cmd_skills "$@" ;;
+  guard)   shift; cmd_guard "$@" ;;
   tasks)   cmd_tasks ;;
   archive) shift; cmd_archive "$@" ;;
   unarchive) shift; cmd_unarchive "$@" ;;

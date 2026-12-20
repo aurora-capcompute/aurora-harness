@@ -5,18 +5,17 @@
     {
       "name": "artifacts",
       "driver": "core.artifacts",
+      "rerun_unfinished": true,
       "version": "1.0",
       "syscalls": [
         {
           "name": "save"
         },
         {
-          "name": "list",
-          "labels": ["local_data"]
+          "name": "list"
         },
         {
-          "name": "read",
-          "labels": ["local_data"]
+          "name": "read"
         }
       ]
     }
