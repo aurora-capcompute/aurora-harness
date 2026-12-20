@@ -1,6 +1,7 @@
 """Exercise the actual macOS sandbox on disposable data. No real checkout or remote."""
 import os
 from pathlib import Path
+import socket
 import subprocess
 import tempfile
 import unittest
@@ -10,9 +11,18 @@ from unittest.mock import patch
 import local_skills
 
 
+def offered(probe=True, state=None):
+    return {name: skill for name, skill in local_skills.configured(probe, state or {}) if not isinstance(skill, local_skills.Unavailable)}
+
+
+def refused(probe=True, state=None):
+    return {name: str(why) for name, why in local_skills.configured(probe, state or {}) if isinstance(why, local_skills.Unavailable)}
+
+
 class HostSkillsTest(unittest.TestCase):
     def test_no_implicit_access(self):
-        with patch.dict(os.environ, {}, clear=True):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"PATH": tmp, "HOME": tmp}, clear=True), \
+                patch.object(local_skills, "TWG_DIRS", []):
             self.assertEqual(list(local_skills.configured()), [])
 
     def test_explicit_bindings_and_approval(self):
@@ -22,7 +32,7 @@ class HostSkillsTest(unittest.TestCase):
             config = {"AURORA_TWG_PATH": str(binary), "AURORA_IDEA_PORT": "12345",
                       "AURORA_TWG_SITE": "example.invalid", "HOME": tmp}
             with patch.dict(os.environ, config, clear=True):
-                skills = dict(local_skills.configured())
+                skills = offered(probe=False)
         idea = skills["intellij-idea"]["drivers"][0]
         self.assertEqual(idea["settings"]["url"], "http://127.0.0.1:12345/stream")
         for op in skills["atlassian"]["drivers"][0]["syscalls"]:
@@ -31,12 +41,58 @@ class HostSkillsTest(unittest.TestCase):
         for skill in skills.values():
             self.assertTrue(all(op["require_approval"] for op in skill["drivers"][0]["syscalls"]))
 
-    def test_reject_invalid_bindings(self):
+    def test_invalid_bindings_are_left_out_with_a_reason(self):
         for key, value in [("AURORA_GIT_REPOS", "."), ("AURORA_IDEA_PORT", "8080/other"),
                            ("AURORA_TWG_PATH", "twg")]:
             with self.subTest(key=key), patch.dict(os.environ, {key: value}, clear=True):
-                with self.assertRaises(ValueError):
-                    list(local_skills.configured())
+                self.assertEqual(offered(), {})
+                self.assertTrue(refused())
+
+    def test_a_tool_that_does_not_work_is_not_offered(self):
+        # twg doctor --basic exits non-zero: not signed in. Nothing listens on
+        # the IntelliJ port.
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            closed = s.getsockname()[1]
+        config = {"AURORA_TWG_PATH": "/usr/bin/false", "AURORA_IDEA_PORT": str(closed), "HOME": "/tmp"}
+        with patch.dict(os.environ, config, clear=True):
+            self.assertEqual(offered(), {})
+            self.assertEqual(set(refused()), {"atlassian", "intellij-idea"})
+
+    def test_a_working_tool_is_offered(self):
+        # twg doctor --basic exits 0, and IntelliJ listens.
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            s.listen()
+            config = {"AURORA_TWG_PATH": "/usr/bin/true", "AURORA_IDEA_PORT": str(s.getsockname()[1]), "HOME": "/tmp"}
+            with patch.dict(os.environ, config, clear=True):
+                self.assertEqual(set(offered()), {"atlassian", "intellij-idea"})
+
+    def test_twg_on_the_path_is_found_once_enabled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "twg"
+            binary.write_text("#!/bin/sh\nexit 0\n")
+            binary.chmod(0o700)
+            with patch.dict(os.environ, {"PATH": tmp, "HOME": tmp}, clear=True):
+                self.assertEqual(offered(), {}, "offered before init enabled it")
+                enabled = {"atlassian": {"enabled": True}}
+                self.assertEqual(offered(state=enabled)["atlassian"]["drivers"][0]["syscalls"][0]["path"], str(binary))
+
+    def test_init_choices_are_used_and_a_decline_is_respected(self):
+        with tempfile.TemporaryDirectory() as tmp, socket.socket() as s:
+            repo = Path(tmp) / "repo"
+            (repo / ".git").mkdir(parents=True)
+            s.bind(("127.0.0.1", 0))
+            s.listen()
+            state = {"git": {"enabled": True, "repos": [str(repo)]},
+                     "intellij-idea": {"enabled": True, "port": s.getsockname()[1]},
+                     "atlassian": {"enabled": False, "path": "/usr/bin/true"}}
+            with patch.dict(os.environ, {"HOME": tmp}, clear=True):
+                got = offered(state=state)
+            self.assertIn("intellij-idea", got)
+            self.assertNotIn("atlassian", got, "a declined integration was offered")
+            if Path("/usr/bin/sandbox-exec").is_file():
+                self.assertIn("git", got)
 
 
 class GitInspectionTest(unittest.TestCase):

@@ -1,6 +1,6 @@
 # Optional MCP servers, run beside Aurora on this machine: sourced by ./aurora
 # for its mcp command. Each server is installed once (its tools fetched, its
-# skill written to skills.overrides/), then started and stopped on its own. Its
+# skill written to .local/installed-skills/), then started and stopped on its own. Its
 # settings, pid, log and data live in .local/mcp/<name>/.
 #
 #   ./aurora mcp                                   the servers: installed, running, where
@@ -13,7 +13,7 @@
 #
 # serena: code by symbols (find, references, edits) over language servers. Each
 # project added is a server of its own, serena-<name>, with a skill of its own
-# (skills.overrides/serena-<name>.json); Serena's settings and project.yml for it stay
+# (.local/installed-skills/serena-<name>.json); Serena's settings and project.yml for it stay
 # in .local/mcp/serena-<name>/. typescript covers JavaScript too.
 # The browser is no MCP server: it is aurora-dist's core.browser (the browser
 # skill).
@@ -114,20 +114,20 @@ print()
 PY
 }
 
-# mcp_write_skill writes the server's skill to skills.overrides/NAME.json, from the
+# mcp_write_skill writes the server's skill to .local/installed-skills/NAME.json, from the
 # template shipped in mcp/NAME/skill.json, at this install's port. An
 # existing skill is kept unless force is set; a replaced one is kept beside
 # the server's settings.
 mcp_write_skill() { # NAME PORT FORCE
-  local name="$1" port="$2" force="$3" target="$ROOT/skills.overrides/$1.json"
-  mkdir -p "$ROOT/skills.overrides"
+  local name="$1" port="$2" force="$3" target="$INSTALLED/$1.json"
+  mkdir -p "$INSTALLED"
   if [[ -f $target && $force != 1 ]]; then
-    say "skills.overrides/$name.json: kept (yours); --force replaces it with the shipped one"
+    say ".local/installed-skills/$name.json: kept (yours); --force replaces it with the shipped one"
     return
   fi
-  [[ -f $target ]] && cp "$target" "$(mcp_dir "$name")/skill.replaced.json" && say "your old skills.overrides/$name.json is kept in .local/mcp/$name/skill.replaced.json"
+  [[ -f $target ]] && cp "$target" "$(mcp_dir "$name")/skill.replaced.json" && say "your old .local/installed-skills/$name.json is kept in .local/mcp/$name/skill.replaced.json"
   mcp_template "$name" "$port" > "$target"
-  say "skills.overrides/$name.json: written (restart Aurora to add a new skill: ./aurora restart)"
+  say ".local/installed-skills/$name.json: written (restart Aurora to add a new skill: ./aurora restart)"
 }
 
 # ---- serena ----------------------------------------------------------------
@@ -285,8 +285,8 @@ serena_remove() {
   mcp_installed "$server" || die "no project ${1#serena-}; ./aurora mcp lists them"
   mcp_stop "$server"
   rm -rf "$(mcp_dir "$server")"
-  rm -f "$ROOT/skills.overrides/$server.json"
-  say "removed $server and skills.overrides/$server.json; the project's code is untouched (restart Aurora to drop the skill: ./aurora restart)"
+  rm -f "$INSTALLED/$server.json"
+  say "removed $server and .local/installed-skills/$server.json; the project's code is untouched (restart Aurora to drop the skill: ./aurora restart)"
 }
 
 serena_start() { # SERVER
@@ -332,7 +332,7 @@ serena_cmd() {
 # ---- skill: pin a running server's tools again -------------------------------
 
 # mcp_skill discovers the running server's tools through aurora-dist and
-# writes skills.overrides/NAME.json: the shipped skill's description, instructions
+# writes .local/installed-skills/NAME.json: the shipped skill's description, instructions
 # and settings, with every tool the server lists now but those it leaves out.
 # Every tool runs at once, with no one asked: Serena's edits are its job, and
 # git keeps what it changes.
@@ -343,8 +343,8 @@ mcp_skill() {
   healthy "$SOCK" || die "Aurora is not running: ./aurora up"
   local found="$(mcp_dir "$name")/discovered.json"
   api POST "/v1/drivers/core.mcp/discover" "{\"name\":\"$name\",\"settings\":{\"url\":\"$(mcp_url "$PORT")\",\"timeout_ms\":300000}}" > "$found"
-  mkdir -p "$ROOT/skills.overrides"
-  python3 - <(mcp_template "$name" "$PORT") "$ROOT/skills.overrides/$name.json" "${name%%-*}" "$found" <<'PY'
+  mkdir -p "$INSTALLED"
+  python3 - <(mcp_template "$name" "$PORT") "$INSTALLED/$name.json" "${name%%-*}" "$found" <<'PY'
 import json, sys
 template, out, name, discovered = sys.argv[1:]
 skip = {
@@ -367,7 +367,7 @@ json.dump(skill, open(out, "w"), indent=2)
 open(out, "a").write("\n")
 print(f"{len(instance['syscalls'])} tools pinned, none of them asks a person first")
 PY
-  say "skills.overrides/$name.json: written from what $name serves now"
+  say ".local/installed-skills/$name.json: written from what $name serves now"
 }
 
 # ---- the command -------------------------------------------------------------
@@ -380,7 +380,7 @@ mcp_list() {
     if mcp_running "$name"; then state="running"; else state="stopped"; fi
     printf '%-16s %-8s %s' "$name" "$state" "$(mcp_url "$port")"
     [[ $name == serena-* ]] && printf '  %s' "$(. "$(mcp_dir "$name")/config"; echo "$PROJECT")"
-    [[ -f "$ROOT/skills.overrides/$name.json" ]] || printf '  (no skill: ./aurora mcp %s skill)' "$name"
+    [[ -f "$INSTALLED/$name.json" ]] || printf '  (no skill: ./aurora mcp %s skill)' "$name"
     echo
   done
   [[ -n "$(mcp_servers | grep '^serena-')" ]] || echo "serena           no project       (./aurora mcp serena add DIR)"

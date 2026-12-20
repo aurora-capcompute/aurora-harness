@@ -54,7 +54,7 @@ file: `./aurora --env ~/aurora.env up`.
 
 ## Aurora working on itself
 
-`./aurora dev install` writes four skills into `skills.overrides/`, from
+`./aurora dev install` writes four skills into `.local/installed-skills/`, from
 `dev/skills/` with this machine's paths, for Aurora to work on its own
 sources (the checkouts beside this repository, or `--workspace DIR`):
 
@@ -98,10 +98,21 @@ header switches between this Aurora and a peer that granted it control.
 
 ## Settings
 
-`.env` holds the model's key and a few settings; `.env.example` explains each.
-A skill names a credential as `{"secret": "NAME"}`, and its value is
-`AURORA_SECRET_NAME` in `.env`. The key never reaches the agent: the server
-adds it to the model's requests.
+`.env` holds a few settings; `.env.example` explains each. A skill names a
+credential as `{"secret": "NAME"}`. On macOS its value lives in the login
+Keychain (service `aurora`, account `NAME`):
+
+- `./aurora secrets set LLM_KEY` stores the model's key (typed hidden, or piped);
+- `./aurora secrets` lists the names (never a value), `rm NAME` removes one;
+- `./aurora secrets import` moves every `AURORA_SECRET_*` line of `.env` there;
+- the skill editor's secret fields set a value too (**Set value…**).
+
+A secret set or changed takes effect at once, with no restart: a run that
+used the old value forks onto the new one. A skill may name a secret that has
+no value yet; a run that needs it is refused, naming it. Elsewhere, or with
+`AURORA_KEYCHAIN=off`, the value is `AURORA_SECRET_NAME` in `.env`, read at
+start. The key never reaches the agent: the server adds it to the model's
+requests.
 
 ## Skills
 
@@ -114,15 +125,22 @@ from the configured provider. Select compatible IDs and save the skill.
 A process runs with skills: each makes some driver instances (`"drivers":
 [{"name", "driver", "version", "settings", "syscalls"}]`: `web` is an instance
 of `core.internet`) and tells the model how to use them; the model's tools are
-named after the instances (`web__GET`, `memory__get`). A request without a selection uses the
-default set in **Admin → Profiles**. With no default profile, it gets
-all non-opt-in skills. An explicit skill list takes precedence.
+named after the instances (`web__GET`, `memory__get`).
 
-To ship a named selection, put a file such as
-`{"skills":["model","memory","docs"]}` in `skills/profiles/reader.json`
-and set `AURORA_DEFAULT_PROFILE=reader` before startup. A saved Admin
-choice takes precedence. Keep alternative implementations of an instance
-in separate profiles.
+**The base bundle.** A process that names no skills starts with the `base`
+profile (`skills/profiles/base.json`): `model`, `memory`, `writing`,
+`artifacts`, `gate`, `skill-loader` and `skill-writer`. Everything else is
+installed and the skill loader adds it when a task needs it, each with your
+approval: the investigation method (`investigation`, `progress`,
+`further-steps`) when you ask for an investigation or a precise, verified
+answer; `web`, `browser`, `docs`, `code-collaboration`, the host integrations
+and the skills you installed (`dev install`, MCP servers). `docs` stays out
+of the bundle on purpose: reading your documents labels the run `docs_data`,
+and from then on every `web` and `browser` call asks you first, so private
+text can't leave through a URL. To ship another selection, put a file such as
+`{"skills":["model","memory","docs"]}` in `skills/profiles/reader.json` and
+set `AURORA_DEFAULT_PROFILE=reader`; a choice saved in **Admin → Profiles**
+takes precedence, and an explicit skill list always does.
 
 | Skill | Grants |
 | --- | --- |
@@ -147,16 +165,30 @@ active. Include the loader alongside `skill-writer` for proposal activation.
 
 ### Optional host integrations
 
-Configure only the tools you want in your local settings file and restart.
-The launcher generates bindings in `.local/skills/opt-in/`. Each integration
-needs explicit selection or an approved request. Every call needs approval.
-Removing the setting and restarting stops supplying that integration.
+Some skills need something on this machine. `./aurora init` sets them up:
+for each it says what it does, checks its system requirements, offers to
+install what is missing with Homebrew (asking for each package), asks its
+options and runs any sign-in. Your answers, a decline included, are kept in
+`.local/integrations.json`; run `./aurora init` again, or `./aurora init NAME`
+for one, to change them. The first `./aurora up` at a terminal offers it.
+
+| Integration | Installs (Homebrew) | Asks |
+| --- | --- | --- |
+| `git` | nothing (macOS's own `git` and `sandbox-exec`) | the repositories the agent may read |
+| `atlassian` | `teamwork-graph-cli` (Atlassian's TWG CLI), then `twg login` | your Atlassian site, if you have several |
+| `serena` | `uv`; per language: `node` (TypeScript and JavaScript), `gopls` (Go), `rust-analyzer` (Rust); Python needs nothing | the languages, and the projects to add |
+| `intellij-idea` | IntelliJ IDEA Community, only if you ask | its MCP server's port |
+
+An enabled integration is offered as an opt-in skill, which the skill loader
+adds when a task needs it, and only while its own check passes at start; `up`
+says why one is left out. Serena's project servers start with `up`.
+Environment variables still override for scripted setups:
 
 | Skill | Setting | Access |
 | --- | --- | --- |
 | `git` | `AURORA_GIT_REPOS` | Colon-separated absolute paths to trusted Git checkouts. Read local history, tracked files, staged and working changes with macOS sandbox-exec. No fetch or writes. |
 | `intellij-idea` | `AURORA_IDEA_PORT` | IntelliJ MCP on loopback at the configured port, path `/stream`. Navigate, inspect, edit and refactor. Start with `./aurora up --no-gateway`. |
-| `atlassian` | `AURORA_TWG_PATH` | Absolute path to an authenticated TWG executable. Search and read Jira and Confluence. Optional `AURORA_TWG_PROFILE` and `AURORA_TWG_SITE` select an account and site. |
+| `atlassian` | `AURORA_TWG_PATH` (optional) | Atlassian's [Teamwork Graph CLI](https://developer.atlassian.com/platform/teamwork-graph/twg-cli/) (`twg`), found on `PATH` when unset. Offered only when `twg doctor --basic` passes: sign in with `twg login`. Search and read Jira and Confluence. Optional `AURORA_TWG_PROFILE` and `AURORA_TWG_SITE` select an account and site. |
 
 Review each target before approval. Git history, file contents and issue
 text can contain secrets. Tool results enter the journal and may reach the
@@ -174,12 +206,10 @@ writes a skill again for the driver's new version. From the terminal:
 (`NAME.json`) as NAME's newest, `./aurora skills use NAME HASH` makes an older
 version the newest again, and `./aurora skills rm NAME` removes NAME.
 
-**Skill files by hand** go in `skills.overrides/` (or the directory
-`AURORA_SKILLS_OVERRIDES` names), each over the release's file of its name: at
-each start a file new or changed since the last becomes its skill's newest
-version, so `skills.overrides/model.json` changes the model, and removing it
-gives the name back to the release's file. A release's new file changes
-nothing for a name you override. `./aurora restart` after such an edit.
+**Changing a skill** is the editor's job (**Admin → Skills**, or `./aurora
+skills add FILE`): each save is the skill's newest version, in effect at once.
+A release that changes a skill's file appends its version as the newest, over
+your edit; save yours again if you want to keep it.
 
 **The agent writes skills too** (`skill-writer`): when no tool fits, it
 proposes a skill; allowed, it is that session's, which its next processes
@@ -188,8 +218,8 @@ an earlier revision for this session. To share a revision, open **Admin → Skil
 and select **Make default for all sessions**. The agent may write
 only skills that make instances of `core.internet` and `core.httpTemplate`.
 
-**Another model:** copy `skills/model.json` to `skills.overrides/model.json` and
-change `base_url`, `default_model` and `provider` (`deepseek`, `qwen-cloud` or
+**Another model:** open **Admin → Skills → model** (or edit a copy of
+`skills/model.json` and `./aurora skills add` it) and change `base_url`, `default_model` and `provider` (`deepseek`, `qwen-cloud` or
 `openai-compatible`) in its `settings`; the key stays `AURORA_SECRET_LLM_KEY`.
 Leave out `strict_tools` unless the model's provider supports strict function
 calling. Keep the instance's name `model`: it is the one the agent runs on.
@@ -215,8 +245,8 @@ ones stay as they were.
 
 Two optional servers give the agent more to work with. Each is set up once,
 then started and stopped on its own; setting it up writes its skill to
-`skills.overrides/`, which Aurora reads at its next start: restart it
-(`./aurora restart`) to add it. A server is an instance of `core.mcp` named
+`.local/installed-skills/`, which each start offers as an opt-in skill:
+restart Aurora (`./aurora restart`) to add it. A server is an instance of `core.mcp` named
 after it; a skill written before 0.11.0 (with `syscalls` grants) is not read,
 so write it again (`./aurora mcp NAME skill`).
 
@@ -233,7 +263,7 @@ so write it again (`./aurora mcp NAME skill`).
 ```
 
 - **Projects.** Each project you add is a server of its own, `serena-<name>`, on a
-  port of its own, with a skill of its own: `skills.overrides/serena-<name>.json`, whose
+  port of its own, with a skill of its own: `.local/installed-skills/serena-<name>.json`, whose
   tools reach that project only. A process can name the projects it works on
   (`./aurora ask -s serena-myapp,model "…"`). Serena's settings for a project, its
   `project.yml` and its caches stay in `.local/mcp/serena-<name>/`: nothing is written
@@ -270,8 +300,8 @@ installs or at `$AURORA_FIREFOX`.
 - **Separate sessions.** Each session has its own tabs and cookies. A sign-in
   stays in that session.
 - **Public pages only**, like the `web` skill: it refuses this machine's and private
-  networks' addresses, for every request a page makes. A skill of yours in
-  `skills.overrides/browser.json` with `"allow_private_network": true` lets it open
+  networks' addresses, for every request a page makes. Setting
+  `"allow_private_network": true` on the `browser` skill in the editor lets it open
   them, Aurora's own UI included; `"headless": true` hides the window.
 
 ## Safety
@@ -301,7 +331,7 @@ For development, `./aurora rebuild --workspace` uses the parent directory's
 `go.work` and current checkouts, including uncommitted edits. Supply
 `--src DIR` to select a different directory. With `--src DIR` alone the
 build uses those checkouts with Go workspace mode off. Both local modes
-expect capcompute, aurora-capcompute, aurora-dist, aurora-brains, aurora-ui
+expect capcompute, aurora-capcompute, aurora-dist, aurora-brains
 and aurora-gateway in the source directory.
 
 Rebuild writes `bin/<os>-<arch>/`, `programs/`, `BUILD.json` and `SHA256SUMS`.
@@ -326,14 +356,26 @@ use them, which ask to go on without the skill. The model is one instance, `mode
 that names them is invalid.
 
 From 0.12.0, each skill is a log of versions and the newest is the default:
-pins are gone, and the directory `skills.local/` is now `skills.overrides/`
-(rename yours). The skill store of 0.11.0 is not read: remove
+pins are gone. The skill store of 0.11.0 is not read: remove
 `.local/data/skills/` before the first start. The agent's `core.skills` is
 now 2.1. `propose` saves a skill in the calling session, `request_skill` adds it
 to the process and `store_skill` selects a revision for this session only.
 All three require approval in the bundled skill. Skills that grant
 `core.skills` 1.0 are invalid. `advisor` and `speech` are
 gone: their instructions are the `model` skill's.
+
+From 0.14.0, there are no skill override files: `skills.overrides/` is not
+read. Change a skill in the editor instead; `./aurora dev install` and the MCP
+servers write to `.local/installed-skills/`, offered as opt-in skills (run
+`./aurora dev install --force` and `./aurora mcp NAME skill` again). A process
+that names no skills gets the `base` profile; the skill loader adds `web`,
+`browser` and the rest when needed. `core.internet`, `core.scratch` and
+`core.browser` are 2.0: a skill of yours written for 1.0 is invalid until you
+rewrite its syscall entries as `{name, domains: [...]}` (see `skills/web.json`).
+The host integrations are offered only when each one's own check passes at
+start: `twg doctor --basic` for `atlassian` (found on `PATH` when
+`AURORA_TWG_PATH` is unset), IntelliJ listening on `AURORA_IDEA_PORT`, real
+checkouts in `AURORA_GIT_REPOS`; `up` says why one is left out.
 
 ## License
 

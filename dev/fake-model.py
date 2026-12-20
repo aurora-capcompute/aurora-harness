@@ -19,6 +19,9 @@ It answers the agent deterministically from the last user message:
   - contains "advice":   asks the stronger model (model__ask), then answers with what
                          it said; as the one asked (its prompt ends with the agent's
                          question), it answers how many messages it read
+  - contains "diagram":  answers with a Mermaid flowchart (labels with <br/>, as
+                         models write them), for checking that diagrams draw
+  - contains "slow":     waits 20 seconds before each reply, for a run that is busy
   - anything else:       reasoning + a short Markdown answer
 Point a test instance's model.json skill at it: base_url http://127.0.0.1:18999/v1 with
 allow_insecure_http, provider deepseek, default_model deepseek-fake, any key
@@ -26,6 +29,7 @@ allow_insecure_http, provider deepseek, default_model deepseek-fake, any key
 """
 import json
 import sys
+import time
 import http.server
 
 ANSWER = """## Result
@@ -146,6 +150,10 @@ def reply(body):
                 "tool_calls": [
                     {"id": "call_1", "type": "function", "function": {"name": "web__GET", "arguments": json.dumps({"url": url})}},
                     {"id": "call_2", "type": "function", "function": {"name": "memory__list", "arguments": json.dumps({})}}]}
+    if "diagram" in text:
+        return {"role": "assistant", "reasoning_content": "A diagram answers this.",
+                "content": "Here is the diagram:\n\n```mermaid\nflowchart TD\n  A[\"Edward III<br/>1327–1377\"] --> B[Edward, the Black Prince]\n"
+                           "  A --> C[\"John of Gaunt<br/>Duke of Lancaster\"]\n  B --> D[Richard II]\n  C --> E[Henry IV]\n```\n"}
     return {"role": "assistant", "reasoning_content": "A direct question; no tools needed.",
             "content": "**Fake answer** to: " + str(user)[-80:]}
 
@@ -153,6 +161,8 @@ def reply(body):
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        if any(m.get("role") == "user" and "slow" in str(m.get("content")) for m in body.get("messages", [])[-1:]):
+            time.sleep(20)
         message = reply(body)
         out = json.dumps({
             "id": "fake", "object": "chat.completion", "model": body.get("model"),
@@ -172,4 +182,4 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 18999
-    http.server.HTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()

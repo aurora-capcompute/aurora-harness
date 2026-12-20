@@ -1,4 +1,4 @@
 {
-  "description": "Progress notes: short sys_log messages that tell the person who follows the run what the investigation found and what it checks next.",
+  "description": "Load with investigation, or for any long multi-step task: short progress notes (sys_log findings) so the person following the run sees what was found and what is checked next.",
   "instructions": "Use sys_log with kind=\"finding\" for the first material observation, a ruled-out hypothesis or a changed conclusion. State the observation and its limits, then the next check in one or two sentences. On a longer investigation, pause after each group of up to four evidence calls and report what changed before moving on. A status alone is insufficient when evidence distinguishes alternatives. Do not wait for a final diagnosis. Findings stay in local chat. Use kind=\"status\" for temporary activity. Do not repeat notes or expose private reasoning, raw tool output, sensitive identifiers or credentials. Put the note before the next compatible call in the same reply. Call sys_begin and sys_abort alone. If kind is unavailable send only message."
 }

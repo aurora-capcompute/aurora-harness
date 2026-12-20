@@ -3,9 +3,6 @@
 .env.*
 !.env.example
 
-# Your own skills (they may name your machine's paths or your servers).
-skills.overrides/
-
 # Everything the server writes: sessions, logs, the audit key, browser profiles.
 .local/
 

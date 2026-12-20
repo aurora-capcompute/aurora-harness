@@ -1,4 +1,4 @@
 {
-  "description": "Give the next useful checks when evidence is incomplete.",
+  "description": "Load with investigation: when the evidence is incomplete, end the answer with the smallest next checks that would settle it.",
   "instructions": "Omit Further steps when the question is resolved. Otherwise name the smallest check that would change the conclusion, the exact target and window, and what each outcome would establish. Give a verified owner when available. Stay inside the ownership boundary. Never address a bot, imply that a message was sent, or delegate a denied check. Respect explicit exclusions even in follow-up suggestions."
 }

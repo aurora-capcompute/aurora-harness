@@ -1,0 +1,12 @@
+{
+  "description": "What every process starts with: the model and its memory, clear writing, files for the person, a human gate, and the skill loader and writer. The loader adds the rest when a task needs it: the investigation method (investigation, progress, further-steps) for investigations and precise answers, and web, browser, your documents, code collaboration, the host integrations.",
+  "skills": [
+    "model",
+    "memory",
+    "writing",
+    "artifacts",
+    "gate",
+    "skill-loader",
+    "skill-writer"
+  ]
+}

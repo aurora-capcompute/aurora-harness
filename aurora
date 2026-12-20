@@ -7,11 +7,19 @@
 #                                  start aurora-dist, the gateway to other Aurora instances
 #                                  and the UI, and open the UI; --no-gateway leaves
 #                                  the gateway out, --no-admin the UI's skill editing
+#   ./aurora init [NAME…]          set up the skills that need something on this machine (Git,
+#                                  Jira and Confluence, Serena, IntelliJ): checks it, offers to
+#                                  install what is missing with Homebrew, asks their options;
+#                                  run again to change an answer (NAME: one of them)
+#   ./aurora secrets [list | set NAME | rm NAME | import]
+#                                  the keys, in the macOS Keychain (service aurora): by name
+#                                  only; set reads a value hidden; import moves .env's
+#                                  AURORA_SECRET_* there. Changes need no restart
 #   ./aurora down                  stop them
 #   ./aurora restart               down, then up as it was (picks up .env changes; skill
 #                                  edits need none)
 #   ./aurora status                what runs, health, waiting approvals
-#   ./aurora logs [dist|ui|gateway]   follow a log (default dist)
+#   ./aurora logs [dist|gateway]   follow a log (default dist; it serves the UI too)
 #   ./aurora ask [-c] [-p PROGRAM] [-s SKILL,…] [-H] "…"
 #                                  run once: -c continues the last session, -s names the
 #                                  skills (default selection if omitted), -H reads no history
@@ -62,12 +70,15 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LOCAL="$ROOT/.local"
 RUN="$LOCAL/run"
 DATA="$LOCAL/data"
+# Skills this machine installed (./aurora dev install, ./aurora mcp …): offered
+# at each start beside the host integrations, never in the default bundle.
+INSTALLED="$LOCAL/installed-skills"
 SOCK="$DATA/aurora.sock"
 GW_STATE="$LOCAL/gateway"
 GW_SOCK="$GW_STATE/gateway.sock"
 PEER=""
 PROGRAMS="$ROOT/programs"
-SOURCES=(capcompute aurora-capcompute aurora-dist aurora-brains aurora-ui aurora-gateway)
+SOURCES=(capcompute aurora-capcompute aurora-dist aurora-brains aurora-gateway)
 
 say()  { printf '\033[1;36m›\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; exit 1; }
@@ -90,31 +101,102 @@ load_env() {
   if [[ ! -f "$ENV_FILE" ]]; then
     [[ $ENV_FILE == "$ROOT/.env" ]] || die "no settings file at $ENV_FILE"
     (umask 077; cp "$ROOT/.env.example" "$ENV_FILE")
-    die "created .env from .env.example: put the model's key in AURORA_SECRET_LLM_KEY, then run ./aurora up"
+    say "created .env from .env.example"
   fi
   set -a; . "$ENV_FILE"; set +a
-  [[ -n "${AURORA_SECRET_LLM_KEY:-}" ]] || die "AURORA_SECRET_LLM_KEY is empty in $ENV_FILE: put the model's key there"
+  if [[ -z "${AURORA_SECRET_LLM_KEY:-}" ]] && ! keychain_has LLM_KEY; then
+    if keychain_on; then die "no model key: ./aurora secrets set LLM_KEY keeps it in the Keychain"; fi
+    die "AURORA_SECRET_LLM_KEY is empty in $ENV_FILE: put the model's key there"
+  fi
   : "${AURORA_UI_ADDR:=127.0.0.1:8090}"
-  : "${AURORA_SKILLS_OVERRIDES:=$ROOT/skills.overrides}"
+}
+
+# Secrets live in the macOS login Keychain, as generic passwords of the
+# service $AURORA_KEYCHAIN (default aurora; off: only .env). aurora-dist
+# reads them there before the environment, on each use, so a key set or
+# changed needs no restart; the skill editor sets them too.
+KEYCHAIN="${AURORA_KEYCHAIN:-aurora}"
+keychain_on() { [[ $(uname) == Darwin && $KEYCHAIN != off && -x /usr/bin/security ]]; }
+keychain_has() { keychain_on && /usr/bin/security find-generic-password -s "$KEYCHAIN" -a "$1" >/dev/null 2>&1; }
+# keychain_put NAME stores standard input as NAME's value, written to the
+# security tool as hex on its standard input: never on a command line.
+keychain_put() {
+  local value hex
+  value="$(cat)"; value="${value%$'\r'}"
+  hex="$(printf '%s' "$value" | xxd -p | tr -d '\n')"; value=""
+  [[ -n $hex ]] || die "the value of $1 is empty"
+  printf 'add-generic-password -U -s %s -a %s -X %s\n' "$KEYCHAIN" "$1" "$hex" | /usr/bin/security -i >/dev/null ||
+    die "the Keychain did not store $1"
+}
+keychain_names() {
+  /usr/bin/security dump-keychain 2>/dev/null | awk -v svc="$KEYCHAIN" '
+    /^keychain:/ { if (cls == "genp" && s == svc && a != "") print a; cls = ""; a = ""; s = "" }
+    /^class:/ { cls = $2; gsub(/"/, "", cls) }
+    /"acct"<blob>="/ { a = $0; sub(/.*"acct"<blob>="/, "", a); sub(/"$/, "", a) }
+    /"svce"<blob>="/ { s = $0; sub(/.*"svce"<blob>="/, "", s); sub(/"$/, "", s) }
+    END { if (cls == "genp" && s == svc && a != "") print a }' | sort -u
+}
+
+# cmd_secrets lists, sets and removes the Keychain's secrets by name (never
+# printing a value), and moves the ones in .env there.
+cmd_secrets() {
+  keychain_on || die "secrets live in the Keychain on macOS (AURORA_KEYCHAIN=$KEYCHAIN); elsewhere set AURORA_SECRET_<NAME> in .env"
+  local name="${2:-}"
+  [[ -z $name || $name =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "a secret's name is letters, digits and underscores"
+  case "${1:-list}" in
+    list)
+      say "in the Keychain (service $KEYCHAIN):"
+      keychain_names | sed 's/^/  /'
+      if [[ -f "$ENV_FILE" ]] && grep -Eq '^[[:space:]]*(export[[:space:]]+)?AURORA_SECRET_' "$ENV_FILE"; then
+        say "still in $ENV_FILE (./aurora secrets import moves them):"
+        grep -Eo '^[[:space:]]*(export[[:space:]]+)?AURORA_SECRET_[A-Za-z0-9_]+' "$ENV_FILE" | sed -E 's/.*AURORA_SECRET_/  /'
+      fi ;;
+    set)
+      [[ -n $name ]] || die "usage: ./aurora secrets set NAME (reads the value, hidden; or from a pipe)"
+      if [[ -t 0 ]]; then
+        local value; read -r -s -p "value of $name: " value; echo
+        printf '%s' "$value" | keychain_put "$name"; value=""
+      else
+        keychain_put "$name"
+      fi
+      say "$name is in the Keychain; a running Aurora uses it from its next step" ;;
+    rm)
+      [[ -n $name ]] || die "usage: ./aurora secrets rm NAME"
+      /usr/bin/security delete-generic-password -s "$KEYCHAIN" -a "$name" >/dev/null 2>&1 || die "the Keychain has no $name"
+      say "$name removed from the Keychain" ;;
+    import)
+      [[ -f "$ENV_FILE" ]] || die "no $ENV_FILE"
+      local names
+      names="$(grep -Eo '^[[:space:]]*(export[[:space:]]+)?AURORA_SECRET_[A-Za-z0-9_]+=' "$ENV_FILE" | sed -E 's/.*AURORA_SECRET_//; s/=$//' | grep -v '_FILE$' | sort -u)"
+      [[ -n $names ]] || { say "no AURORA_SECRET_ lines in $ENV_FILE"; return; }
+      say "moves to the Keychain, and out of $ENV_FILE: $(echo $names)"
+      read -r -p "go on? [y/N] " answer; [[ $answer =~ ^[Yy] ]] || return
+      for name in $names; do
+        (set -a; . "$ENV_FILE"; var="AURORA_SECRET_$name"; printf '%s' "${!var}") | keychain_put "$name"
+        /usr/bin/sed -i '' -E "/^[[:space:]]*(export[[:space:]]+)?AURORA_SECRET_${name}=/d" "$ENV_FILE"
+        say "moved $name"
+      done ;;
+    *) die "usage: ./aurora secrets [list | set NAME | rm NAME | import]" ;;
+  esac
 }
 
 # binaries checks that this machine has binaries and that they are the ones
 # released: SHA256SUMS lists every binary and program file.
 binaries() {
-  [[ -x "$BIN/aurora-dist" && -x "$BIN/aurora-ui" ]] ||
+  [[ -x "$BIN/aurora-dist" ]] ||
     die "no binaries for $(platform) in bin/: build them with ./aurora rebuild (needs the sources, Go and Rust)"
   (cd "$ROOT" && grep -E " (bin/$(platform)|programs)/" SHA256SUMS | shasum -a 256 -c --quiet -) ||
     die "a binary does not match SHA256SUMS: run git checkout to restore it, or ./aurora rebuild"
 }
 
-# skills links the release's skills (skills/) where the server reads them.
-# The person's own files (skills.overrides/ unless AURORA_SKILLS_OVERRIDES
-# says otherwise) the server reads itself (-skills-overrides), each over the
-# release's file of its name. At each start a file new or changed since the
-# last becomes its name's newest version (aurora-capcompute's docs/SKILLS.md).
+# skills links the release's skills (skills/) and their profiles where the
+# server reads them. At each start a file new or changed since the last
+# becomes its name's newest version (aurora-capcompute's docs/SKILLS.md); a
+# person changes a skill in the UI's editor. The default profile is the
+# bundle a process gets; the skill loader adds the others when needed.
 skills() {
   local dir="$LOCAL/skills" file
-  rm -rf "$dir"; mkdir -p "$dir" "$AURORA_SKILLS_OVERRIDES"
+  rm -rf "$dir"; mkdir -p "$dir"
   for file in "$ROOT"/skills/*.json; do ln -s "$file" "$dir/"; done
   if [[ -d "$ROOT/skills/profiles" ]]; then ln -s "$ROOT/skills/profiles" "$dir/"; fi
   echo "$dir"
@@ -224,33 +306,58 @@ cmd_up() {
   # Fingerprints of injected credentials in the audit trail are keyed by this.
   [[ -f "$LOCAL/audit.key" ]] || (umask 077; openssl rand -hex 32 > "$LOCAL/audit.key")
   export AURORA_AUDIT_KEY_FILE="$LOCAL/audit.key"
+  # The first start at a terminal offers to set up the optional integrations.
+  if [[ ! -f "$LOCAL/integrations.json" && -t 0 && "${AURORA_NO_INIT:-}" != 1 ]]; then
+    read -r -p "Set up the optional integrations now (Git, Jira and Confluence, Serena, IntelliJ)? [y/N] " answer
+    if [[ $answer =~ ^[Yy] ]]; then cmd_init; else echo '{}' > "$LOCAL/integrations.json"; say "./aurora init sets them up later"; fi
+  fi
+  # The MCP servers set up (Serena's projects) start with Aurora, unless
+  # Serena was declined.
+  local server
+  declined serena || for server in $(mcp_servers); do
+    mcp_installed "$server" && ! mcp_running "$server" && { cmd_mcp "$server" start >/dev/null 2>&1 && say "started $server" || say "$server did not start: ./aurora mcp $server logs"; }
+  done
   local skills_dir; skills_dir="$(skills)"
+  # Opt-in: the host integrations configured and working here, and the
+  # skills this machine installed. A process selects them, or the skill
+  # loader adds them; they are never in the default bundle.
   local opt_in="$skills_dir/opt-in"
   mkdir "$opt_in"
   python3 -I "$ROOT/dev/local_skills.py" "$opt_in"
+  if compgen -G "$INSTALLED/*.json" >/dev/null; then cp "$INSTALLED"/*.json "$opt_in/"; fi
+  if declined serena; then rm -f "$opt_in"/serena-*.json; fi
   if [[ $gateway == 1 && -f "$opt_in/intellij-idea.json" ]]; then
     die "IntelliJ access requires ./aurora up --no-gateway"
   fi
 
-  say "starting aurora-dist (socket $SOCK)"
-  local dist_flags=(-docs "$ROOT/docs" -skills-opt-in "$opt_in" -skills-overrides "$AURORA_SKILLS_OVERRIDES")
+  # aurora-dist serves the UI itself (-ui) on $AURORA_UI_ADDR, beside its
+  # API, and sends the UI's Peers to the gateway's socket, which the gateway
+  # opens once it starts.
+  say "starting aurora-dist (socket $SOCK, UI http://$AURORA_UI_ADDR)"
+  local dist_flags=(-docs "$ROOT/docs" -skills-opt-in "$opt_in" -default-profile "${AURORA_DEFAULT_PROFILE:-base}"
+    -addr "$AURORA_UI_ADDR" -ui)
   [[ $admin == 1 ]] && dist_flags+=(-admin)
-  if [[ -n ${AURORA_DEFAULT_PROFILE:-} ]]; then dist_flags+=(-default-profile "$AURORA_DEFAULT_PROFILE"); fi
+  [[ $gateway == 1 ]] && dist_flags+=(-gateway "unix://$GW_SOCK")
+  keychain_on && dist_flags+=(-keychain "$KEYCHAIN")
   start_dist "$DATA" "$skills_dir" "$LOCAL/logs/dist.log" "$RUN/dist.pid" "${dist_flags[@]}"
+  [[ $gateway == 1 ]] && { start_gateway || true; }
 
-  local ui_flags=()
-  if [[ $gateway == 1 ]] && start_gateway; then
-    ui_flags=(-gateway "unix://$GW_SOCK")
-  fi
-
-  say "starting the UI on http://$AURORA_UI_ADDR"
-  (cd "$LOCAL" || exit 1
-   nohup "$BIN/aurora-ui" -dist "unix://$SOCK" -addr "$AURORA_UI_ADDR" ${ui_flags[@]+"${ui_flags[@]}"} >>"$LOCAL/logs/ui.log" 2>&1 &
-   echo $! > "$RUN/ui.pid")
-  sleep 0.5; pid_alive ui || { tail -20 "$LOCAL/logs/ui.log" >&2; die "the UI exited; log above"; }
-
-  say "up $(cat "$ROOT/VERSION")$([[ $admin == 1 ]] && echo ", admin on"): skills: $(ls "$skills_dir" "$AURORA_SKILLS_OVERRIDES" | grep '\.json$' | sed 's/\.json//' | sort -u | tr '\n' ' ')"
+  say "up $(cat "$ROOT/VERSION")$([[ $admin == 1 ]] && echo ", admin on"): skills: $(ls "$skills_dir" | grep '\.json$' | sed 's/\.json//' | tr '\n' ' ')$(ls "$opt_in" | grep '\.json$' | sed 's/\.json//' | sed 's/^/+/' | tr '\n' ' ')"
   [[ "${AURORA_NO_OPEN:-}" == 1 ]] || open "http://$AURORA_UI_ADDR" 2>/dev/null || true
+}
+
+# declined says whether init recorded NAME as declined.
+declined() {
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])).get(sys.argv[2],{}); sys.exit(0 if d and not d.get("enabled") else 1)' "$LOCAL/integrations.json" "$1" 2>/dev/null
+}
+
+# cmd_init sets up the integrations that need something on this machine
+# (dev/init.py): their system requirements, installed with Homebrew on a yes,
+# and their options, recorded in .local/integrations.json.
+cmd_init() {
+  command -v python3 >/dev/null || die "init needs python3 (xcode-select --install)"
+  mkdir -p "$LOCAL"
+  python3 -I "$ROOT/dev/init.py" "$LOCAL/integrations.json" "$ROOT/aurora" "$@"
 }
 
 # start_gateway starts the gateway beside aurora-dist, and waits until its API
@@ -288,6 +395,8 @@ cmd_restart() {
 
 cmd_down() {
   local name
+  # ui: the UI's own process before aurora-dist served it, stopped if one
+  # is left from then.
   for name in ui gateway dist; do
     if pid_alive "$name"; then
       kill "$(cat "$RUN/$name.pid")"
@@ -301,7 +410,7 @@ cmd_down() {
 cmd_status() {
   local name
   echo "version: $(cat "$ROOT/VERSION") ($(platform))"
-  for name in dist ui gateway; do
+  for name in dist gateway; do
     if pid_alive "$name"; then echo "$name: running (pid $(cat "$RUN/$name.pid"))"; else echo "$name: stopped"; fi
   done
   if pid_alive gateway; then
@@ -378,8 +487,7 @@ cmd_steer() {
 cmd_skills() {
   # Each skill is a log of versions, the newest the one new processes get
   # (aurora-capcompute's docs/SKILLS.md). Changes go through the admin, in
-  # effect at once: a file written to skills.overrides/ instead is appended
-  # at the next up.
+  # effect at once.
   case "${1:-}" in
     "")
       local out; out="$(api GET /v1/skills)" || exit 1
@@ -490,6 +598,7 @@ cmd_check() {
   dir="$(mktemp -d /tmp/aurora-check.XXXXXX)"
   skills_dir="$dir/skills"; mkdir -p "$skills_dir"
   for file in "$ROOT"/skills/*.json; do [[ $(basename "$file") == model.json ]] || ln -s "$file" "$skills_dir/"; done
+  ln -s "$ROOT/skills/profiles" "$skills_dir/"
   cat > "$skills_dir/model.json" <<EOF
 {"description":"the fake model","instructions":"","drivers":[{"name":"model","driver":"core.openaiApi","version":"1.0","hidden":true,
  "settings":{"base_url":"http://127.0.0.1:$port/v1","allow_insecure_http":true,"api_key":{"secret":"LLM_KEY"},
@@ -507,8 +616,8 @@ EOF
   local fixture_repo=""
   [[ -x /usr/bin/sandbox-exec ]] && fixture_repo="$dir/repo"
   HOME="$dir" AURORA_IDEA_PORT=12345 AURORA_TWG_PATH=/usr/bin/false AURORA_TWG_PROFILE=default AURORA_TWG_SITE= \
-    AURORA_GIT_REPOS="$fixture_repo" python3 -I "$ROOT/dev/local_skills.py" "$dir/opt-in"
-  start_dist "$dir/data" "$skills_dir" "$dir/dist.log" "$dir/dist.pid" -docs "$dir/docs" -skills-opt-in "$dir/opt-in"
+    AURORA_GIT_REPOS="$fixture_repo" python3 -I "$ROOT/dev/local_skills.py" --no-probe "$dir/opt-in"
+  start_dist "$dir/data" "$skills_dir" "$dir/dist.log" "$dir/dist.pid" -docs "$dir/docs" -skills-opt-in "$dir/opt-in" -default-profile base
   SOCK="$dir/data/aurora.sock"
   api GET /v1/skills | python3 -c '
 import json, sys
@@ -571,7 +680,7 @@ cmd_rebuild() (
     . "$ROOT/dev/pinned.sh"
     pinned_environment
     src="$stage/src"
-    for repo in aurora-dist aurora-brains aurora-ui aurora-gateway; do
+    for repo in aurora-dist aurora-brains aurora-gateway; do
       commit="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$ROOT/dev/upstream.json" "$repo")"
       export_pin "$repo" "$commit" "$src/$repo"
       sources+=("$repo" "$commit" clean)
@@ -587,9 +696,8 @@ cmd_rebuild() (
   cp "${CARGO_TARGET_DIR:-$src/aurora-brains/target}/wasm32-wasip1/release/agent.wasm" "$stage/programs/"
   cp "$src/aurora-brains/programs/agent/interface.json" "$stage/programs/agent.json"
 
-  say "building aurora-dist and aurora-ui for $(platform)"
+  say "building aurora-dist (with the UI) for $(platform)"
   go -C "$src/aurora-dist" build "${go_flags[@]}" -o "$stage/bin/aurora-dist" ./cmd/aurora-dist
-  go -C "$src/aurora-ui" build "${go_flags[@]}" -o "$stage/bin/aurora-ui" .
   say "building aurora-gateway (Rust)"
   (cd "$src/aurora-gateway" && cargo build "${cargo_flags[@]}")
   cp "${CARGO_TARGET_DIR:-$src/aurora-gateway/target}/release/aurora-gateway" "$stage/bin/"
@@ -613,7 +721,7 @@ PY
   mv -f "$stage/bin/"* "$BIN/"
   mv -f "$stage/programs/"* "$PROGRAMS/"
   mv -f "$stage/BUILD.json" "$ROOT/"
-  rm -f "$BIN/aurora-debug-ui" # the name before the rename
+  rm -f "$BIN/aurora-debug-ui" "$BIN/aurora-ui" # aurora-dist serves the UI now
   (cd "$ROOT" && shasum -a 256 bin/*/* programs/* > SHA256SUMS)
   say "built $(platform): $(du -sh "$BIN" | cut -f1) of binaries; BUILD.json and SHA256SUMS updated"
 )
@@ -622,14 +730,13 @@ PY
 
 # cmd_dev writes, or removes, the skills Aurora uses to work on its own
 # sources: dev/skills/*.json with this machine's paths filled in, into
-# skills.overrides/, where they stay yours (a restart loads them).
+# .local/installed-skills/, which each start offers as opt-in skills.
 cmd_dev() {
-  : "${AURORA_SKILLS_OVERRIDES:=$ROOT/skills.overrides}"
   case "${1:-}" in
     install) shift; dev_install "$@" ;;
     remove)
       local file
-      for file in "$ROOT"/dev/skills/*.json; do rm -f "$AURORA_SKILLS_OVERRIDES/$(basename "$file")"; done
+      for file in "$ROOT"/dev/skills/*.json; do rm -f "$INSTALLED/$(basename "$file")"; done
       say "removed the dev skills; ./aurora restart to unload them" ;;
     *) die "usage: ./aurora dev install [--workspace DIR] [--force] | remove" ;;
   esac
@@ -647,8 +754,8 @@ dev_install() {
   done
   # The skills' commands name these paths unquoted, inside sh -c.
   [[ $workspace$ROOT =~ ^[A-Za-z0-9_./-]+$ ]] || die "the workspace and harness paths may hold only letters, digits and _ . / -"
-  mkdir -p "$AURORA_SKILLS_OVERRIDES"
-  python3 - "$ROOT" "$workspace" "$force" "$HOME" "$AURORA_SKILLS_OVERRIDES" <<'PY'
+  mkdir -p "$INSTALLED"
+  python3 - "$ROOT" "$workspace" "$force" "$HOME" "$INSTALLED" <<'PY'
 import glob, json, os, sys
 root, ws, force, home, out = sys.argv[1], sys.argv[2], sys.argv[3] == "1", sys.argv[4], sys.argv[5]
 repos = [d for d in sorted(os.listdir(ws)) if os.path.isdir(os.path.join(ws, d, ".git"))]
@@ -671,14 +778,14 @@ for template in sorted(glob.glob(os.path.join(root, "dev", "skills", "*.json")))
     name = os.path.basename(template)
     target = os.path.join(out, name)
     if os.path.exists(target) and not force:
-        print("› " + name + ": kept (yours; --force replaces it)", file=sys.stderr)
+        print("› " + name + ": kept (--force replaces it)", file=sys.stderr)
         continue
     with open(target, "w") as f:
         f.write(text)
     print("› " + name + ": written", file=sys.stderr)
 print("› repositories: " + " ".join(repos), file=sys.stderr)
 PY
-  say "./aurora restart loads them; a process names them (-s dev-build,dev-harness,dev-workflow,dev-android) or uses the server default"
+  say "./aurora restart offers them: a process names them (-s dev-build,dev-harness,dev-workflow,dev-android), or the skill loader adds them"
 }
 
 # ---- the gateway's commands -----------------------------------------------
@@ -780,10 +887,12 @@ done
 
 case "${1:-up}" in
   up)      shift; cmd_up "$@" ;;
+  init)    shift; cmd_init "$@" ;;
+  secrets) shift; cmd_secrets "$@" ;;
   down)    cmd_down ;;
   restart) cmd_restart ;;
   status)  cmd_status ;;
-  logs)    tail -n 50 -f "$LOCAL/logs/${2:-dist}.log" ;;
+  logs)    log="${2:-dist}"; [[ $log == ui ]] && log=dist; tail -n 50 -f "$LOCAL/logs/$log.log" ;;
   ask)     shift; cmd_ask "$@" ;;
   steer)   shift; cmd_steer "$@" ;;
   skills)  shift; cmd_skills "$@" ;;
@@ -800,5 +909,5 @@ case "${1:-up}" in
   send)    shift; cmd_send "$@" ;;
   fetch)   shift; cmd_fetch "$@" ;;
   reset)   cmd_down; read -r -p "delete every local session in $DATA? [y/N] " a; [[ $a == y ]] && rm -rf "$DATA" && say "data deleted" ;;
-  *)       sed -n '2,54p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *)       sed -n '2,66p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
