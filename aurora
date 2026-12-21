@@ -7,6 +7,7 @@
 #                                  start aurora-dist, the gateway to other Aurora instances
 #                                  and the UI, and open the UI; --no-gateway leaves
 #                                  the gateway out, --no-admin the UI's skill editing
+#   ./aurora init --workspace-only   prepare the local Docker workspace image
 #   ./aurora init [NAME…]          set up the skills that need something on this machine (Git,
 #                                  Jira and Confluence, Serena, IntelliJ): checks it, offers to
 #                                  install what is missing with Homebrew, asks their options;
@@ -329,6 +330,7 @@ cmd_up() {
   mkdir "$opt_in"
   python3 -I "$ROOT/dev/local_skills.py" "$opt_in"
   if compgen -G "$INSTALLED/*.json" >/dev/null; then cp "$INSTALLED"/*.json "$opt_in/"; fi
+  ln -s "$ROOT/skills/workspace.json.in" "$opt_in/workspace.json"
   if declined serena; then rm -f "$opt_in"/serena-*.json; fi
   if [[ $gateway == 1 && -f "$opt_in/intellij-idea.json" ]]; then
     die "IntelliJ access requires ./aurora up --no-gateway"
@@ -942,7 +944,16 @@ done
 
 case "${1:-up}" in
   up)      shift; cmd_up "$@" ;;
-  init)    shift; cmd_init "$@" ;;
+  init)
+    shift
+    if [[ $# == 1 && $1 == --workspace-only ]]; then
+      exec python3 -I "$ROOT/dev/workspace_image.py"
+    fi
+    cmd_init "$@"
+    if [[ $# == 0 ]]; then
+      python3 -I "$ROOT/dev/workspace_image.py" || say "Workspace skipped. Retry with ./aurora init --workspace-only"
+    fi
+    ;;
   secrets) shift; cmd_secrets "$@" ;;
   down)    cmd_down ;;
   restart) cmd_restart ;;

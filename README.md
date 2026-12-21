@@ -177,6 +177,33 @@ Include `skill-loader` in a custom profile to let the agent ask for additional
 skills. It can release approved additions on that branch. Base skills stay
 active. Include the loader alongside `skill-writer` for proposal activation.
 
+### Offline shell in local chat
+
+Select **workspace** in the loopback UI or ask the agent to load it.
+Run `./aurora init --workspace-only` to prepare the local image without
+changing any other settings. Full `./aurora init` also runs this step.
+Setup uses Docker with Buildx and the engine on `/var/run/docker.sock`.
+The first build downloads Alpine from Docker Hub and installs Bash, Git,
+Python 3, ripgrep, jq, yq, fd and fzf from the Alpine repositories.
+The builder receives only the Dockerfile and uses an empty Docker config.
+Subsequent runs reuse `aurora-workspace:1`. If Docker is unavailable,
+full initialization continues and you can retry the image step later.
+
+The agent cannot build or pull images. To change the image, choose a trusted
+local Linux image with `/bin/sh` and `sleep` in **Admin → Skills → workspace
+→ image**.
+
+Ask Aurora to open an absolute project path read-only and run `pwd` and
+`ls -la` there. Review the path, image and mode before you approve. Commands
+run in `/workspace` with loopback only and share `/tmp` until close or
+expiry after one hour. Each run needs a fresh mount approval.
+
+Only mount trusted trees free of credentials and sockets. Hidden files and
+Git history are readable. Output is journaled and can reach the model.
+Writable access requires an explicit writable mount approval. It can change
+or delete host files, even when the agent rolls back. The existing top-level
+`.git` stays read-only. Use a separate approved skill for network operations.
+
 ### Optional host integrations
 
 Some skills need something on this machine. `./aurora init` sets them up:
@@ -200,9 +227,24 @@ Environment variables still override for scripted setups:
 
 | Skill | Setting | Access |
 | --- | --- | --- |
+| `fzf` | `AURORA_FZF_ROOTS` | Trusted local directories for live file search. Defaults to configured Git roots. Set an empty value to disable. |
 | `git` | `AURORA_GIT_REPOS` | Colon-separated absolute paths to trusted Git checkouts. Read local history, tracked files, staged and working changes with macOS sandbox-exec. No fetch or writes. |
 | `intellij-idea` | `AURORA_IDEA_PORT` | IntelliJ MCP on loopback at the configured port, path `/stream`. Navigate, inspect, edit and refactor. Start with `./aurora up --no-gateway`. |
 | `atlassian` | `AURORA_TWG_PATH` (optional) | Atlassian's [Teamwork Graph CLI](https://developer.atlassian.com/platform/teamwork-graph/twg-cli/) (`twg`), found on `PATH` when unset. Offered only when `twg doctor --basic` passes: sign in with `twg login`. Search and read Jira and Confluence. Optional `AURORA_TWG_PROFILE` and `AURORA_TWG_SITE` select an account and site. |
+
+With `fd` and `fzf` installed in `/opt/homebrew/bin`, `/usr/local/bin` or
+`/usr/bin`, type `~query` or `%find_file(query)` in the local admin UI to
+search filenames. Use `~:` to pick a root or `~app:src` to search only the
+`app` checkout. Results update during the scan. Live search requires
+`fzf` with Unix socket support for `--listen` (tested with 0.74.3).
+Select a result to insert its root-relative path into the draft
+without reading the file. For an approved preview, use `%read_file(src/main.go)`
+or specify the checkout with `%read_file(app:src/main.go)`. File search
+defaults to configured Git roots. Set `AURORA_FZF_ROOTS` to a colon-separated
+list of absolute local directories to replace them, or an empty value to
+disable the finder. Restart after changes. Use trusted directories only.
+Names are searchable without approval and filename filters cannot identify
+all sensitive files.
 
 Review each target before approval. Git history, file contents and issue
 text can contain secrets. Tool results enter the journal and may reach the

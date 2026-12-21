@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import socket
 import subprocess
@@ -119,6 +120,7 @@ def configured(probe=True, state=None):
         return entry if entry.get("enabled") else None
     git_choice, twg_choice, idea_choice = chose("git"), chose("atlassian"), chose("intellij-idea")
     repos = os.environ.get("AURORA_GIT_REPOS") or os.pathsep.join((git_choice or {}).get("repos", []))
+    roots = []
     if repos:
         try:
             paths = [Path(p) for p in repos.split(os.pathsep)]
@@ -126,9 +128,17 @@ def configured(probe=True, state=None):
                 raise Unavailable("AURORA_GIT_REPOS requires absolute paths to Git checkouts")
             if not Path("/usr/bin/sandbox-exec").is_file():
                 raise Unavailable("the Git skill requires macOS sandbox-exec")
-            yield "git", git_skill(sorted({str(p.resolve()) for p in paths}))
+            roots = sorted({str(p.resolve()) for p in paths})
+            yield "git", git_skill(roots)
         except Unavailable as why:
             yield "git", why
+    if roots or os.environ.get("AURORA_FZF_ROOTS"):
+        try:
+            finder = runpy.run_path(str(ROOT / "dev/fzf_skill.py"))["bind"](roots)
+            if finder:
+                yield "fzf", finder
+        except ValueError as why:
+            yield "fzf", Unavailable(str(why))
     try:
         binary = (find_twg(twg_choice.get("path", "")) if twg_choice else None) if not os.environ.get("AURORA_TWG_PATH") else find_twg()
         if binary:

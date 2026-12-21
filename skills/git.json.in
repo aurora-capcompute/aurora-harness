@@ -5,6 +5,18 @@
     "name": "git",
     "driver": "core.command",
     "version": "1.0",
+    "commands": [
+      {"name": "git.diff", "title": "Working tree changes", "syscall": "diff", "arguments": ["repo", "path"], "presentation": "diff"},
+      {"name": "git.staged", "title": "Staged changes", "syscall": "staged", "arguments": ["repo", "path"], "presentation": "diff"},
+      {"name": "git_changed", "title": "Pick an unstaged change", "syscall": "status", "arguments": ["repo", "path"], "presentation": {
+        "type": "list",
+        "items": {"source": "changes", "title": "path", "subtitle": "state"},
+        "on_select": {"command": "git.diff", "input": {"repo": "${item.repo}", "path": "${item.path}"}}
+      }},
+      {"name": "git.status", "title": "Working tree status", "syscall": "status", "arguments": ["repo", "path"], "presentation": "code"},
+      {"name": "git.files", "title": "Tracked files", "syscall": "files", "arguments": ["repo", "path"], "presentation": "tree"},
+      {"name": "git.read", "title": "Read a committed file", "syscall": "read", "arguments": ["repo", "file", "rev"], "presentation": "code"}
+    ],
     "syscalls": [
       {"name":"status","description":"Branch, upstream divergence and changed paths. No untracked file contents.","args":["status","--short","--branch","--ignore-submodules=all","--","{path}"]},
       {"name":"refs","description":"Local branches, remote-tracking branches and tags with object IDs.","args":["for-each-ref","--format=%(objectname) %(refname)","refs/heads","refs/remotes","refs/tags"]},

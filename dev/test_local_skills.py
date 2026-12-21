@@ -20,6 +20,25 @@ def refused(probe=True, state=None):
 
 
 class HostSkillsTest(unittest.TestCase):
+    def test_file_finder_binding(self):
+        import fzf_skill
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True), \
+                patch.object(fzf_skill, "tool", side_effect=lambda name: "/usr/bin/" + name):
+            root = str(Path(directory).resolve())
+            self.assertIsNone(fzf_skill.bind([]))
+            os.environ["AURORA_FZF_ROOTS"] = root
+            skill = fzf_skill.bind([])
+            find, read = skill["drivers"][0]["syscalls"]
+            self.assertEqual(find["stdin"], {"fd": "/usr/bin/fd", "roots": [root]})
+            self.assertEqual(read["stdin"]["roots"], [root])
+            self.assertTrue(read["require_approval"])
+            os.environ["AURORA_FZF_ROOTS"] = ""
+            self.assertIsNone(fzf_skill.bind([root]))
+            for value in ("/", "relative", root + ":"):
+                os.environ["AURORA_FZF_ROOTS"] = value
+                with self.assertRaises(ValueError):
+                    fzf_skill.bind([root])
+
     def test_no_implicit_access(self):
         # Nothing set: no environment, and none of this machine's answers to
         # ./aurora init (.local/integrations.json).

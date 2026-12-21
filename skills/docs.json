@@ -6,6 +6,14 @@
       "name": "docs",
       "driver": "core.docs",
       "version": "1.0",
+      "commands": [
+        {"name": "docs", "title": "Search documentation", "syscall": "search", "mode": "interactive", "arguments": ["query"], "presentation": {
+          "type": "list",
+          "items": {"source": "hits", "title": "doc", "subtitle": "section"},
+          "on_select": {"command": "docs.read", "input": {"doc": "${item.doc}", "section": "${item.section}"}}
+        }},
+        {"name": "docs.read", "title": "Read documentation", "syscall": "read", "mode": "preview", "arguments": ["doc", "section"], "presentation": "markdown"}
+      ],
       "syscalls": [
         {
           "name": "grep",

@@ -1,0 +1,16 @@
+{
+  "description": "Run arbitrary offline shell commands in a local Docker workspace. Ask once per mount in the local UI. Read-only by default.",
+  "instructions": "Use workspace for local CLI analysis. The default image includes Bash, Git, Python 3, ripgrep, jq, yq, fd and fzf. Ask the operator for a specific project directory if unclear. Never request a home directory, credential store, socket directory or a tree containing secrets. Start with open using the canonical absolute directory. Use writable only when the user requested host edits. Never bypass a denial. Each exec starts a new /bin/sh in /workspace. Keep scratch data under /tmp. Commands have loopback only. Use separately approved skills for network operations. Do not inspect credentials or print sensitive data. Command results are journaled and may reach the model. An abort does not undo filesystem changes. Close when finished. If the workspace expired, request a new open.",
+  "drivers": [{
+    "name": "workspace",
+    "driver": "core.workspace",
+    "version": "1.0",
+    "settings": {"image": "aurora-workspace:1"},
+    "syscalls": [
+      {"name": "open", "require_approval": true},
+      {"name": "exec", "labels": ["local_data", "confidential"], "taints": ["secret"]},
+      {"name": "status"},
+      {"name": "close"}
+    ]
+  }]
+}
