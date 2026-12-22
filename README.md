@@ -186,11 +186,15 @@ Setup uses Docker with Buildx and the engine on `/var/run/docker.sock`.
 The first build downloads Alpine from Docker Hub and installs Bash, Git,
 Python 3, ripgrep, jq, yq, fd and fzf from the Alpine repositories.
 The builder receives only the Dockerfile and uses an empty Docker config.
-Subsequent runs reuse `aurora-workspace:1`. If Docker is unavailable,
+The Dockerfile pins the Alpine base by digest. Package versions are resolved
+at build time. Setup records the recipe hash and verified build ID in
+`.local/workspace-image.json`. It never adopts a pre-existing tag. After an
+upgrade or recipe change, run `./aurora init --workspace-only` and restart
+Aurora. Subsequent runs reuse the recorded ID. If Docker is unavailable,
 full initialization continues and you can retry the image step later.
 
 The agent cannot build or pull images. To change the image, choose a trusted
-local Linux image with `/bin/sh` and `sleep` in **Admin → Skills → workspace
+local Linux image with `/bin/sh` and `sleep` and enter its full `sha256:` image ID in **Admin → Skills → workspace
 → image**.
 
 Ask Aurora to open an absolute project path read-only and run `pwd` and
@@ -198,7 +202,13 @@ Ask Aurora to open an absolute project path read-only and run `pwd` and
 run in `/workspace` with loopback only and share `/tmp` until close or
 expiry after one hour. Each run needs a fresh mount approval.
 
-Only mount trusted trees free of credentials and sockets. Hidden files and
+Aurora covers existing sockets, named pipes and device files with empty
+read-only files in the container. The rest of each project stays available.
+`open` and `status` list these paths and original types in `masked`. If Aurora
+cannot verify a mask, it denies access. This is a live mount. Keep new sockets,
+pipes and devices out of the tree until the workspace closes.
+
+Only mount trusted trees free of credentials. Hidden files and
 Git history are readable. Output is journaled and can reach the model.
 Writable access requires an explicit writable mount approval. It can change
 or delete host files, even when the agent rolls back. The existing top-level

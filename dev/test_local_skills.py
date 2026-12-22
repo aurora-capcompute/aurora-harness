@@ -28,9 +28,11 @@ class HostSkillsTest(unittest.TestCase):
             self.assertIsNone(fzf_skill.bind([]))
             os.environ["AURORA_FZF_ROOTS"] = root
             skill = fzf_skill.bind([])
-            find, read = skill["drivers"][0]["syscalls"]
-            self.assertEqual(find["stdin"], {"fd": "/usr/bin/fd", "roots": [root]})
-            self.assertEqual(read["stdin"]["roots"], [root])
+            driver = skill["drivers"][0]
+            self.assertEqual(driver["driver"], "core.fzf")
+            self.assertEqual(driver["settings"], {"fd": "/usr/bin/fd", "fzf": "/usr/bin/fzf", "roots": [root]})
+            find, read = driver["syscalls"]
+            self.assertFalse(find["require_approval"])
             self.assertTrue(read["require_approval"])
             os.environ["AURORA_FZF_ROOTS"] = ""
             self.assertIsNone(fzf_skill.bind([root]))

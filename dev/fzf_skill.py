@@ -27,9 +27,5 @@ def bind(defaults):
         return None
     source = Path(__file__).resolve().parents[1] / "skills/fzf.json.in"
     skill = json.loads(source.read_text())
-    find, read = skill["drivers"][0]["syscalls"]
-    find["path"] = fzf
-    find["stdin"]["fd"] = fd
-    for op in (find, read):
-        op["stdin"]["roots"] = sorted(roots)
+    skill["drivers"][0]["settings"].update(fd=fd, fzf=fzf, roots=sorted(roots))
     return skill

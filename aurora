@@ -258,6 +258,8 @@ start_dist() { # DATA SKILLS LOG PIDFILE [extra flags…]
   mkdir -p "$data" "$(dirname "$log")" "$(dirname "$pidfile")"
   # Only nohup is backgrounded, so $! is the server's own pid.
   (cd "$data" || exit 1
+   AURORA_WORKSPACE_IMAGE_ID="$(python3 -I "$ROOT/dev/workspace_image.py" "$LOCAL" --id)"
+   export AURORA_WORKSPACE_IMAGE_ID
    nohup "$BIN/aurora-dist" -data "$data" -programs "$PROGRAMS" -skills "$skills_dir" "$@" >>"$log" 2>&1 &
    echo $! > "$pidfile")
   local sock="$data/aurora.sock"
@@ -628,11 +630,11 @@ EOF
   local fixture_repo=""
   [[ -x /usr/bin/sandbox-exec ]] && fixture_repo="$dir/repo"
   HOME="$dir" AURORA_IDEA_PORT=12345 AURORA_TWG_PATH=/usr/bin/false AURORA_TWG_PROFILE=default AURORA_TWG_SITE= \
-    AURORA_GIT_REPOS="$fixture_repo" python3 -I "$ROOT/dev/local_skills.py" --no-probe "$dir/opt-in"
+    AURORA_GIT_REPOS="$fixture_repo" AURORA_FZF_ROOTS="$fixture_repo" python3 -I "$ROOT/dev/local_skills.py" --no-probe "$dir/opt-in"
   start_dist "$dir/data" "$skills_dir" "$dir/dist.log" "$dir/dist.pid" -docs "$dir/docs" -skills-opt-in "$dir/opt-in" -default-profile base
   SOCK="$dir/data/aurora.sock"
   api GET /v1/skills | python3 -c '
-import json, sys
+import json, os, sys
 skills = json.load(sys.stdin)
 for skill in skills:
     error = skill.get("error") or skill.get("invalid")
@@ -641,8 +643,10 @@ for skill in skills:
 expected = {"atlassian", "intellij-idea"}
 if sys.argv[1]:
     expected.add("git")
+if os.path.isfile(sys.argv[2]):
+    expected.add("fzf")
 if {s["name"] for s in skills if s.get("opt_in")} != expected:
-    sys.exit("unexpected opt-in skills")' "$fixture_repo"
+    sys.exit("unexpected opt-in skills")' "$fixture_repo" "$dir/opt-in/fzf.json"
 
   local session proc snap status
   session="$(api POST /v1/sessions '{}' | json 'd["session"]["id"]')"
@@ -947,11 +951,11 @@ case "${1:-up}" in
   init)
     shift
     if [[ $# == 1 && $1 == --workspace-only ]]; then
-      exec python3 -I "$ROOT/dev/workspace_image.py"
+      exec python3 -I "$ROOT/dev/workspace_image.py" "$LOCAL"
     fi
     cmd_init "$@"
     if [[ $# == 0 ]]; then
-      python3 -I "$ROOT/dev/workspace_image.py" || say "Workspace skipped. Retry with ./aurora init --workspace-only"
+      python3 -I "$ROOT/dev/workspace_image.py" "$LOCAL" || say "Workspace skipped. Retry with ./aurora init --workspace-only"
     fi
     ;;
   secrets) shift; cmd_secrets "$@" ;;
