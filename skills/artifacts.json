@@ -6,7 +6,7 @@
       "name": "artifacts",
       "driver": "core.artifacts",
       "rerun_unfinished": true,
-      "version": "1.0",
+      "version": "1.1",
       "syscalls": [
         {
           "name": "save"

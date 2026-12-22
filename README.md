@@ -211,8 +211,15 @@ pipes and devices out of the tree until the workspace closes.
 Only mount trusted trees free of credentials. Hidden files and
 Git history are readable. Output is journaled and can reach the model.
 Writable access requires an explicit writable mount approval. It can change
-or delete host files, even when the agent rolls back. The existing top-level
-`.git` stays read-only. Use a separate approved skill for network operations.
+or delete host files, even when the agent rolls back. For a standalone checkout with
+`git_writable: true`, commands can also change the host branch, index, refs
+and history. Use one writer at a time. Linked worktrees and split indexes
+are unsupported for writes. Aurora protects repository config,
+hooks and Git info directories and disables hooks for normal Git commands.
+Host Git must be installed for configuration validation. Finish or abort a
+rebase or multi-step operation before closing. Its temporary control directory
+is private to this run. After interruption check host status and refs before
+retrying. Use a separate approved skill for network operations.
 
 ### Optional host integrations
 
