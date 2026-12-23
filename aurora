@@ -8,7 +8,7 @@
 #                                  and the UI, and open the UI; --no-gateway leaves
 #                                  the gateway out, --no-admin the UI's skill editing
 #   ./aurora init --workspace-only   prepare the local Docker workspace image
-#   ./aurora init [NAME…]          set up the skills that need something on this machine (Git,
+#   ./aurora init [NAME…]          set up the skills that need something on this machine (file search,
 #                                  Jira and Confluence, Serena, IntelliJ): checks it, offers to
 #                                  install what is missing with Homebrew, asks their options;
 #                                  run again to change an answer (NAME: one of them)
@@ -315,7 +315,7 @@ cmd_up() {
   export AURORA_AUDIT_KEY_FILE="$LOCAL/audit.key"
   # The first start at a terminal offers to set up the optional integrations.
   if [[ ! -f "$LOCAL/integrations.json" && -t 0 && "${AURORA_NO_INIT:-}" != 1 ]]; then
-    read -r -p "Set up the optional integrations now (Git, Jira and Confluence, Serena, IntelliJ)? [y/N] " answer
+    read -r -p "Set up the optional integrations now (file search, Jira and Confluence, Serena, IntelliJ)? [y/N] " answer
     if [[ $answer =~ ^[Yy] ]]; then cmd_init; else echo '{}' > "$LOCAL/integrations.json"; say "./aurora init sets them up later"; fi
   fi
   # The MCP servers set up (Serena's projects) start with Aurora, unless
@@ -627,8 +627,7 @@ EOF
   export AURORA_SECRET_LLM_KEY=check
   # Compile the integrations with disposable bindings. Do not invoke them.
   mkdir -p "$dir/docs" "$dir/repo/.git" "$dir/opt-in"
-  local fixture_repo=""
-  [[ -x /usr/bin/sandbox-exec ]] && fixture_repo="$dir/repo"
+  local fixture_repo="$dir/repo"
   HOME="$dir" AURORA_IDEA_PORT=12345 AURORA_TWG_PATH=/usr/bin/false AURORA_TWG_PROFILE=default AURORA_TWG_SITE= \
     AURORA_GIT_REPOS="$fixture_repo" AURORA_FZF_ROOTS="$fixture_repo" python3 -I "$ROOT/dev/local_skills.py" --no-probe "$dir/opt-in"
   start_dist "$dir/data" "$skills_dir" "$dir/dist.log" "$dir/dist.pid" -docs "$dir/docs" -skills-opt-in "$dir/opt-in" -default-profile base
@@ -641,12 +640,10 @@ for skill in skills:
     if error:
         sys.exit(skill["name"] + ": " + error)
 expected = {"atlassian", "intellij-idea"}
-if sys.argv[1]:
-    expected.add("git")
-if os.path.isfile(sys.argv[2]):
+if os.path.isfile(sys.argv[1]):
     expected.add("fzf")
 if {s["name"] for s in skills if s.get("opt_in")} != expected:
-    sys.exit("unexpected opt-in skills")' "$fixture_repo" "$dir/opt-in/fzf.json"
+    sys.exit("unexpected opt-in skills")' "$dir/opt-in/fzf.json"
 
   local session proc snap status
   session="$(api POST /v1/sessions '{}' | json 'd["session"]["id"]')"

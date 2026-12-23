@@ -132,7 +132,7 @@ named after the instances (`web__GET`, `memory__get`).
 profile (`skills/profiles/base.json`): `model`, `memory`, `writing`,
 `artifacts`, `web`, `gate`, `skill-loader` and `skill-writer`. Everything else
 is installed and the skill loader adds it when a task needs it, without asking
-you: the investigation method (`investigation`, `progress`, `further-steps`)
+you: the investigation method (`investigation`, `progress`)
 when you ask for an investigation or a precise, verified answer; `browser`,
 `docs`, `code-collaboration`, the host integrations and the skills you
 installed (`dev install`, MCP servers). To ship another selection, put a file
@@ -161,13 +161,13 @@ says which each skill has.
 | `model` | DeepSeek, one connection: the model the agent runs on (`deepseek-flash`, strict tool calls, at its beta endpoint); the one it consults on a hard step (`deepseek-v4-pro`, `model__ask`, which reads the conversation so far); what you say (a recording, or a dropped audio file) as text (`stt`), a dropped picture described (`describe`), and an answer read aloud (`tts`) |
 | `web` | `GET` and `HEAD` on public pages and APIs. Company data (or data marked secret) in the run holds them for your approval; guarded, any private data does. |
 | `browser` | a real Firefox in a window: pages, snapshots, clicks, fields and keys; it hands the browser to you to sign in ([The browser](#the-browser)) |
+| `compute` | Offline shell for searching session files, transforming data and publishing results. Requires the local workspace image for execution. |
 | `memory` | a read-only ledger of visible tool calls and versioned notes for findings and follow-ups |
 | `artifacts` | files the agent makes for you (an HTML page, a document, data, an SVG picture): shown small in the chat and full screen on a click, with every version in the session's Artifacts |
 | `docs` | the Markdown documents in `docs/`, and saving a lesson there (a person approves each) |
 | `gate` | asking you before an act that cannot be undone and is done in your name, or a choice that is yours |
 | `skill-loader` | list skills and add or remove them for the session, without asking (guarded: one approval per batch) |
 | `progress` | report material findings during a run |
-| `further-steps` | suggest the remaining checks when evidence is incomplete |
 | `skill-writer` | writing a skill when none fits, and asking you to allow it (`core.skills`) |
 | `code-collaboration` | instructions only. Guides software design, implementation, debugging, refactoring and review |
 | `investigation` | instructions only. Checks claims, tests explanations and compares solutions using evidence and repeatable checks |
@@ -176,6 +176,31 @@ says which each skill has.
 Include `skill-loader` in a custom profile to let the agent ask for additional
 skills. It can release approved additions on that branch. Base skills stay
 active. Include the loader alongside `skill-writer` for proposal activation.
+
+### Work with session files
+
+Add **compute** from the skill loader. It uses the same local image as
+**workspace** in a separate container without host projects or network access.
+
+1. Ask the agent to run `cat /memory/catalog.json` with `compute__run`.
+   The catalog lists groups of flow labels. Approve `compute__mount` only for
+   the labels the task needs. Outputs inherit the mounted labels.
+2. Search the read-only view with `rg` or `jq`. The view includes conversation
+   turns, visible ledger entries, notes and their versions, findings, abort
+   messages and artifacts. A `local_data` mount also admits session uploads
+   and annotations visible at the fork point, subject to other labels.
+   The latest files live under `/memory/artifacts`. Browse all authorized
+   versions at `/memory/versions/artifacts/io/<id>/<name>`. When compute is
+   available, use `select_tools` to restore `memory__search` if needed.
+3. Write temporary output to `/work`. Ask for `compute__publish` with
+   `source=/work/report.md` and `destination=/memory/artifacts/report.md`.
+   Approve the copy to keep it. Use `/memory/notes/summary.md` for a text note.
+   Temporary files can disappear on rollback, expiry, restart or process exit.
+
+For a direct copy use `/memory/ledger/<id>/result.json` as the source.
+The History screen also lets you copy the ledger key, download JSON or save
+a result as an artifact. Results over 16 MiB are downloadable files. A web GET with `save_as` downloads a complete
+HTTP 200 body to an artifact after approval. The bundled web skill cannot upload.
 
 ### Offline shell in local chat
 
@@ -232,7 +257,7 @@ for one, to change them. The first `./aurora up` at a terminal offers it.
 
 | Integration | Installs (Homebrew) | Asks |
 | --- | --- | --- |
-| `git` | nothing (macOS's own `git` and `sandbox-exec`) | the repositories the agent may read |
+| `fzf` | requires fd and fzf | repositories to search by filename |
 | `atlassian` | `teamwork-graph-cli` (Atlassian's TWG CLI), then `twg login` | your Atlassian site, if you have several |
 | `serena` | `uv`; per language: `node` (TypeScript and JavaScript), `gopls` (Go), `rust-analyzer` (Rust); Python needs nothing | the languages, and the projects to add |
 | `intellij-idea` | IntelliJ IDEA Community, only if you ask | its MCP server's port |
@@ -245,7 +270,7 @@ Environment variables still override for scripted setups:
 | Skill | Setting | Access |
 | --- | --- | --- |
 | `fzf` | `AURORA_FZF_ROOTS` | Trusted local directories for live file search. Defaults to configured Git roots. Set an empty value to disable. |
-| `git` | `AURORA_GIT_REPOS` | Colon-separated absolute paths to trusted Git checkouts. Read local history, tracked files, staged and working changes with macOS sandbox-exec. No fetch or writes. |
+| `fzf` | `AURORA_GIT_REPOS` | Default search roots, as colon-separated absolute checkout paths. Use Git inside an approved workspace. |
 | `intellij-idea` | `AURORA_IDEA_PORT` | IntelliJ MCP on loopback at the configured port, path `/stream`. Navigate, inspect, edit and refactor. Start with `./aurora up --no-gateway`. |
 | `atlassian` | `AURORA_TWG_PATH` (optional) | Atlassian's [Teamwork Graph CLI](https://developer.atlassian.com/platform/teamwork-graph/twg-cli/) (`twg`), found on `PATH` when unset. Offered only when `twg doctor --basic` passes: sign in with `twg login`. Search and read Jira and Confluence. Optional `AURORA_TWG_PROFILE` and `AURORA_TWG_SITE` select an account and site. |
 

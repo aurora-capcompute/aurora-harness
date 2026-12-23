@@ -154,13 +154,8 @@ def serena(previous):
     return {"languages": languages, "projects": sorted(set(projects))}
 
 
-def git(previous):
-    """Read-only Git inspection of chosen checkouts, in the macOS sandbox."""
-    if not Path("/usr/bin/sandbox-exec").is_file():
-        say("  ✗ macOS sandbox-exec is missing: the Git skill runs only on macOS")
-        return None
-    say("  ✓ git and the macOS sandbox")
-    answer = ask_text("  Repositories the agent may read (absolute paths, comma-separated)",
+def finder(previous):
+    answer = ask_text("  Repositories for filename search (absolute paths, comma-separated)",
                       ",".join(previous.get("repos", [])))
     repos = []
     for item in (p.strip() for p in answer.split(",") if p.strip()):
@@ -193,7 +188,7 @@ def intellij(previous):
 
 
 INTEGRATIONS = {
-    "git": ("Git", "lets the agent read your chosen repositories (history, files, changes), read-only, each query approved", git),
+    "fzf": ("File search", "search filenames in chosen checkouts and request approval for previews", finder),
     "atlassian": ("Jira and Confluence", "lets the agent search and read Jira issues and Confluence pages, read-only, each call approved", atlassian),
     "serena": ("Serena", "lets the agent navigate and edit a project's code by its symbols, each call approved", serena),
     "intellij-idea": ("IntelliJ IDEA", "lets the agent navigate, inspect and refactor code through your IDE, each call approved", intellij),

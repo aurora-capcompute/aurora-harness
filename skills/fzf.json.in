@@ -22,8 +22,8 @@
       }
     ],
     "syscalls": [
-      {"name": "find", "labels": ["local_data"], "require_approval": false},
-      {"name": "read", "labels": ["local_data"], "require_approval": true}
+      {"name": "find", "require_approval": false},
+      {"name": "read", "require_approval": true}
     ]
   }]
 }
