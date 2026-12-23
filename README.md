@@ -48,6 +48,7 @@ Then chat with the agent in the UI, or from the terminal:
 | `./aurora check` | a self-test with a fake model: needs no key, touches no data |
 | `./aurora rebuild [--src DIR] [--workspace]` | build the binaries from source, see [Building](#building) |
 | `./aurora reset` | stop, and delete every local session |
+| `./aurora local [install\|start\|stop\|status\|logs]` | a small model on this Mac: see [A model on this Mac](#a-model-on-this-mac) |
 | `./aurora mcp …` | optional MCP servers beside Aurora: see [MCP servers](#mcp-servers) |
 
 `--env FILE` before the command (or `AURORA_ENV_FILE`) uses another settings
@@ -295,16 +296,14 @@ retrying. Use a separate approved skill for network operations.
 Some skills need something on this machine. `./aurora init` sets them up:
 for each it says what it does, checks its system requirements, offers to
 install what is missing with Homebrew (asking for each package), asks its
-options and runs any sign-in. Your answers, a decline included, are kept in
+options. Your answers, a decline included, are kept in
 `.local/integrations.json`; run `./aurora init` again, or `./aurora init NAME`
 for one, to change them. The first `./aurora up` at a terminal offers it.
 
 | Integration | Installs (Homebrew) | Asks |
 | --- | --- | --- |
 | `fzf` | requires fd and fzf | repositories to search by filename |
-| `atlassian` | `teamwork-graph-cli` (Atlassian's TWG CLI), then `twg login` | your Atlassian site, if you have several |
 | `serena` | `uv`; per language: `node` (TypeScript and JavaScript), `gopls` (Go), `rust-analyzer` (Rust); Python needs nothing | the languages, and the projects to add |
-| `intellij-idea` | IntelliJ IDEA Community, only if you ask | its MCP server's port |
 
 An enabled integration is offered as an opt-in skill, which the skill loader
 adds when a task needs it, and only while its own check passes at start; `up`
@@ -315,8 +314,6 @@ Environment variables still override for scripted setups:
 | --- | --- | --- |
 | `fzf` | `AURORA_FZF_ROOTS` | Trusted local directories for live file search. Defaults to configured Git roots and `docs/`. Set an empty value to disable. |
 | `fzf` | `AURORA_GIT_REPOS` | Default search roots, as colon-separated absolute checkout paths. Use Git inside an approved workspace. |
-| `intellij-idea` | `AURORA_IDEA_PORT` | IntelliJ MCP on loopback at the configured port, path `/stream`. Navigate, inspect, edit and refactor. Start with `./aurora up --no-gateway`. |
-| `atlassian` | `AURORA_TWG_PATH` (optional) | Atlassian's [Teamwork Graph CLI](https://developer.atlassian.com/platform/teamwork-graph/twg-cli/) (`twg`), found on `PATH` when unset. Offered only when `twg doctor --basic` passes: sign in with `twg login`. Search and read Jira and Confluence. Optional `AURORA_TWG_PROFILE` and `AURORA_TWG_SITE` select an account and site. |
 
 With `fd` and `fzf` installed in `/opt/homebrew/bin`, `/usr/local/bin` or
 `/usr/bin`, type `~query` or `%find_file(query)` in the local admin UI to
@@ -382,6 +379,31 @@ changed.
 did as one graph, every call a row and every rerun a branch. **Fork here** on
 any call runs it and everything after it again as a new branch; the earlier
 ones stay as they were.
+
+## A model on this Mac
+
+On a Mac with Apple silicon, a session can run on a small model of your own
+instead of DeepSeek: LFM3-1.7B, served by MLX. It is private and works
+offline, good for chat, small functions and scripts, and simple questions;
+it is no match for DeepSeek on long tasks, and it states wrong things with
+confidence.
+
+```sh
+uv tool install --python 3.13 'mlx-vlm>=0.8.6'                              # Apple's engine
+$(uv tool dir)/mlx-vlm/bin/hf download LiquidAI/LFM3-1.7B-MLX-4bit          # the model, 1 GB
+./aurora local install && ./aurora restart && ./aurora local install        # the skill, then the profiles
+./aurora local start                                                        # 1 to 2 GB of memory while it runs
+```
+
+Then choose the profile `local` (chat and code, no tools) or `local-web`
+(public web pages too) in the composer. `./aurora local stop` frees the
+memory. The server listens on 127.0.0.1:8081 behind a key in the Keychain
+(`LOCAL_MODEL_KEY`), and fetches nothing. Once installed, Aurora trusts
+that address as a model (`trusted_models`), so chat goes to it without
+asking. The skill is `model-local`
+(`local-model/`): its `small_model` gives the agent short rules, the granted
+tools alone and at most 12 turns. The model has its own license, free below
+10 million US dollars of yearly revenue.
 
 ## MCP servers
 
@@ -519,9 +541,8 @@ that names no skills gets the `base` profile; the skill loader adds `web`,
 `core.browser` are 2.0: a skill of yours written for 1.0 is invalid until you
 rewrite its syscall entries as `{name, domains: [...]}` (see `skills/web.json`).
 The host integrations are offered only when each one's own check passes at
-start: `twg doctor --basic` for `atlassian` (found on `PATH` when
-`AURORA_TWG_PATH` is unset), IntelliJ listening on `AURORA_IDEA_PORT`, real
-checkouts in `AURORA_GIT_REPOS`; `up` says why one is left out.
+start, such as real checkouts in `AURORA_GIT_REPOS`; `up` says why one is
+left out.
 
 ## License
 

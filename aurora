@@ -9,13 +9,16 @@
 #                                  the gateway out, --no-admin the UI's skill editing
 #   ./aurora init --workspace-only   prepare the local Docker workspace image
 #   ./aurora init [NAME…]          set up the skills that need something on this machine (file search,
-#                                  Jira and Confluence, Serena, IntelliJ): checks it, offers to
-#                                  install what is missing with Homebrew, asks their options;
-#                                  run again to change an answer (NAME: one of them)
+#                                  Serena): checks it, offers to install what is missing with
+#                                  Homebrew, asks their options; run again to change an answer
+#                                  (NAME: one of them)
 #   ./aurora secrets [list | set NAME | rm NAME | import]
 #                                  the keys, in the macOS Keychain (service aurora): by name
 #                                  only; set reads a value hidden; import moves .env's
 #                                  AURORA_SECRET_* there. Changes need no restart
+#   ./aurora local [install | start | stop | status | logs]
+#                                  a small model on this Mac in place of DeepSeek
+#                                  (local-model/): the profiles local and local-web
 #   ./aurora down                  stop them
 #   ./aurora restart               down, then up as it was (picks up .env changes; skill
 #                                  edits need none)
@@ -328,7 +331,7 @@ cmd_up() {
   export AURORA_AUDIT_KEY_FILE="$LOCAL/audit.key"
   # The first start at a terminal offers to set up the optional integrations.
   if [[ ! -f "$LOCAL/integrations.json" && -t 0 && "${AURORA_NO_INIT:-}" != 1 ]]; then
-    read -r -p "Set up the optional integrations now (file search, Jira and Confluence, Serena, IntelliJ)? [y/N] " answer
+    read -r -p "Set up the optional integrations now (file search, Serena)? [y/N] " answer
     if [[ $answer =~ ^[Yy] ]]; then cmd_init; else echo '{}' > "$LOCAL/integrations.json"; say "./aurora init sets them up later"; fi
   fi
   # The MCP servers set up (Serena's projects) start with Aurora, unless
@@ -346,15 +349,12 @@ cmd_up() {
   python3 -I "$ROOT/dev/local_skills.py" "$opt_in"
   if compgen -G "$INSTALLED/*.json" >/dev/null; then cp "$INSTALLED"/*.json "$opt_in/"; fi
   if declined serena; then rm -f "$opt_in"/serena-*.json; fi
-  if [[ $gateway == 1 && -f "$opt_in/intellij-idea.json" ]]; then
-    die "IntelliJ access requires ./aurora up --no-gateway"
-  fi
 
   # aurora-dist serves the UI itself (-ui) on $AURORA_UI_ADDR, beside its
   # API, and sends the UI's Peers to the gateway's socket, which the gateway
   # opens once it starts.
   say "starting aurora-dist (socket $SOCK, UI http://$AURORA_UI_ADDR)"
-  local dist_flags=(-docs "$ROOT/docs" -skills-opt-in "$opt_in" -config "$ROOT/aurora.json"
+  local dist_flags=(-docs "$ROOT/docs" -skills-opt-in "$opt_in" -config "$(local_model_config)"
     -addr "$AURORA_UI_ADDR" -ui)
   [[ -z ${AURORA_DEFAULT_PROFILE:-} ]] || dist_flags+=(-default-profile "$AURORA_DEFAULT_PROFILE")
   [[ $admin == 1 ]] && dist_flags+=(-admin)
@@ -440,6 +440,7 @@ cmd_status() {
   for name in dist gateway; do
     if pid_alive "$name"; then echo "$name: running (pid $(cat "$RUN/$name.pid"))"; else echo "$name: stopped"; fi
   done
+  pid_alive local-model && echo "local model: running (pid $(cat "$RUN/local-model.pid")); ./aurora local stop frees its memory"
   if pid_alive gateway; then
     request "$GW_SOCK" GET /v1/gateway | json '"gateway: %s, endpoint %s, %s" % (d["name"], d["endpoint_id"], "online" if d["online"] else "not online yet")' || true
   fi
@@ -650,8 +651,7 @@ EOF
   # Compile the integrations with disposable bindings. Do not invoke them.
   mkdir -p "$dir/docs" "$dir/repo/.git" "$dir/opt-in"
   local fixture_repo="$dir/repo"
-  HOME="$dir" AURORA_IDEA_PORT=12345 AURORA_TWG_PATH=/usr/bin/false AURORA_TWG_PROFILE=default AURORA_TWG_SITE= \
-    AURORA_GIT_REPOS="$fixture_repo" AURORA_FZF_ROOTS="$fixture_repo" python3 -I "$ROOT/dev/local_skills.py" --no-probe "$dir/opt-in"
+  HOME="$dir" AURORA_GIT_REPOS="$fixture_repo" AURORA_FZF_ROOTS="$fixture_repo" python3 -I "$ROOT/dev/local_skills.py" "$dir/opt-in"
   [[ -s "$dir/opt-in/workspace.json" ]] || die "Missing workspace binding"
   python3 -I - "$ROOT/aurora.json" "$dir/aurora.json" "$port" <<'PYTHON'
 import json, pathlib, sys
@@ -676,7 +676,7 @@ for skill in skills:
         sys.exit(skill["name"] + ": " + error)
 if not any(s["name"] == "compute" and not s.get("opt_in") for s in skills):
     sys.exit("missing base compute grant")
-expected = {"atlassian", "intellij-idea", "workspace"}
+expected = {"workspace"}
 if os.path.isfile(sys.argv[1]):
     expected.add("fzf")
 actual = {s["name"] for s in skills if s.get("opt_in")}
@@ -799,7 +799,7 @@ PY
 # ---- Guarded skills ------------------------------------------------------------
 
 # The shipped skills are everyday defaults: the loader adds skills and the
-# browser acts without asking, and only company data (or data marked secret)
+# browser acts without asking, and only confidential data (or data marked secret)
 # holds web and browser calls back. skills/guarded/ holds stricter versions of
 # the same skills; guard on stores them as their newest versions, in effect at
 # once, and off stores the shipped ones again. Storing a version a skill
@@ -991,6 +991,7 @@ print("fetched session %s from %s: %s" % (d["session"], sys.argv[1], ", ".join(r
 }
 
 . "$ROOT/mcp/mcp.sh"
+. "$ROOT/local-model/local.sh"
 
 while [[ $# -gt 0 && $1 == --* ]]; do
   case "$1" in
@@ -1028,11 +1029,12 @@ case "${1:-up}" in
   check)   cmd_check ;;
   rebuild) shift; cmd_rebuild "$@" ;;
   mcp)     shift; cmd_mcp "$@" ;;
+  local)   shift; cmd_local "$@" ;;
   peers)   shift; cmd_peers "$@" ;;
   dev)     shift; cmd_dev "$@" ;;
   invite)  shift; cmd_invite "$@" ;;
   send)    shift; cmd_send "$@" ;;
   fetch)   shift; cmd_fetch "$@" ;;
   reset)   cmd_down; read -r -p "delete every local session in $DATA? [y/N] " a; [[ $a == y ]] && rm -rf "$DATA" && say "data deleted" ;;
-  *)       sed -n '2,66p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *)       sed -n '2,74p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

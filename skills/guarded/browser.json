@@ -9,19 +9,19 @@
       "settings": {"isolate_sessions": true},
       "syscalls": [
         {"name": "tabs", "domains": [{"domain": "*"}]},
-        {"name": "open", "domains": [{"domain": "*"}], "taints": ["secret", "private", "internal", "confidential", "local_data", "docs_data", "atlassian_data"]},
+        {"name": "open", "domains": [{"domain": "*"}], "taints": ["secret", "private", "internal", "confidential", "local_data", "docs_data"]},
         {"name": "select", "domains": [{"domain": "*"}]},
         {"name": "close", "domains": [{"domain": "*"}]},
-        {"name": "navigate", "domains": [{"domain": "*"}], "taints": ["secret", "private", "internal", "confidential", "local_data", "docs_data", "atlassian_data"]},
+        {"name": "navigate", "domains": [{"domain": "*"}], "taints": ["secret", "private", "internal", "confidential", "local_data", "docs_data"]},
         {"name": "read", "domains": [{"domain": "*"}]},
         {"name": "snapshot", "domains": [{"domain": "*"}]},
         {"name": "wait", "domains": [{"domain": "*"}]},
-        {"name": "click", "require_approval": true, "domains": [{"domain": "*"}], "taints": ["secret", "private", "internal", "confidential", "local_data", "docs_data", "atlassian_data"]},
-        {"name": "hover", "domains": [{"domain": "*"}], "taints": ["secret", "private", "internal", "confidential", "local_data", "docs_data", "atlassian_data"]},
-        {"name": "fill", "require_approval": true, "domains": [{"domain": "*"}], "taints": ["secret", "private", "internal", "confidential", "local_data", "docs_data", "atlassian_data"]},
-        {"name": "fill_form", "domains": [{"domain": "*"}], "require_approval": true, "taints": ["secret", "private", "internal", "confidential", "local_data", "docs_data", "atlassian_data"]},
-        {"name": "type", "require_approval": true, "domains": [{"domain": "*"}], "taints": ["secret", "private", "internal", "confidential", "local_data", "docs_data", "atlassian_data"]},
-        {"name": "press", "require_approval": true, "domains": [{"domain": "*"}], "taints": ["secret", "private", "internal", "confidential", "local_data", "docs_data", "atlassian_data"]},
+        {"name": "click", "require_approval": true, "domains": [{"domain": "*"}], "taints": ["secret", "private", "internal", "confidential", "local_data", "docs_data"]},
+        {"name": "hover", "domains": [{"domain": "*"}], "taints": ["secret", "private", "internal", "confidential", "local_data", "docs_data"]},
+        {"name": "fill", "require_approval": true, "domains": [{"domain": "*"}], "taints": ["secret", "private", "internal", "confidential", "local_data", "docs_data"]},
+        {"name": "fill_form", "domains": [{"domain": "*"}], "require_approval": true, "taints": ["secret", "private", "internal", "confidential", "local_data", "docs_data"]},
+        {"name": "type", "require_approval": true, "domains": [{"domain": "*"}], "taints": ["secret", "private", "internal", "confidential", "local_data", "docs_data"]},
+        {"name": "press", "require_approval": true, "domains": [{"domain": "*"}], "taints": ["secret", "private", "internal", "confidential", "local_data", "docs_data"]},
         {"name": "hand_over", "domains": [{"domain": "*"}]}
       ]
     }

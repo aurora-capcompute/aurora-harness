@@ -9,19 +9,19 @@
       "settings": {"isolate_sessions": true},
       "syscalls": [
         {"name": "tabs", "domains": [{"domain": "*"}]},
-        {"name": "open", "domains": [{"domain": "*"}], "taints": ["secret", "confidential", "atlassian_data"]},
+        {"name": "open", "domains": [{"domain": "*"}], "taints": ["secret", "confidential"]},
         {"name": "select", "domains": [{"domain": "*"}]},
         {"name": "close", "domains": [{"domain": "*"}]},
-        {"name": "navigate", "domains": [{"domain": "*"}], "taints": ["secret", "confidential", "atlassian_data"]},
+        {"name": "navigate", "domains": [{"domain": "*"}], "taints": ["secret", "confidential"]},
         {"name": "read", "domains": [{"domain": "*"}]},
         {"name": "snapshot", "domains": [{"domain": "*"}]},
         {"name": "wait", "domains": [{"domain": "*"}]},
-        {"name": "click", "domains": [{"domain": "*"}], "taints": ["secret", "confidential", "atlassian_data"]},
-        {"name": "hover", "domains": [{"domain": "*"}], "taints": ["secret", "confidential", "atlassian_data"]},
-        {"name": "fill", "domains": [{"domain": "*"}], "taints": ["secret", "confidential", "atlassian_data"]},
-        {"name": "fill_form", "domains": [{"domain": "*"}], "taints": ["secret", "confidential", "atlassian_data"]},
-        {"name": "type", "domains": [{"domain": "*"}], "taints": ["secret", "confidential", "atlassian_data"]},
-        {"name": "press", "domains": [{"domain": "*"}], "taints": ["secret", "confidential", "atlassian_data"]},
+        {"name": "click", "domains": [{"domain": "*"}], "taints": ["secret", "confidential"]},
+        {"name": "hover", "domains": [{"domain": "*"}], "taints": ["secret", "confidential"]},
+        {"name": "fill", "domains": [{"domain": "*"}], "taints": ["secret", "confidential"]},
+        {"name": "fill_form", "domains": [{"domain": "*"}], "taints": ["secret", "confidential"]},
+        {"name": "type", "domains": [{"domain": "*"}], "taints": ["secret", "confidential"]},
+        {"name": "press", "domains": [{"domain": "*"}], "taints": ["secret", "confidential"]},
         {"name": "hand_over", "domains": [{"domain": "*"}]}
       ]
     }

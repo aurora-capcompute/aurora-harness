@@ -2,7 +2,7 @@
   "addr": "127.0.0.1:8090",
   "skills": {"default_profile": "base"},
   "flow": {
-    "confidential_sources": ["atlassian_data", "docs_data", "internal", "local_data", "private"],
+    "confidential_sources": ["docs_data", "internal", "local_data", "private"],
     "trusted_models": ["https://api.deepseek.com/beta"],
     "trusted_mcp": []
   }

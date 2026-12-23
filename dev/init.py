@@ -2,7 +2,7 @@
 
 Each integration says what it does, what it needs (its system requirements),
 and what it asks (its options). init checks the machine, offers to install
-what is missing with Homebrew, asks the options, runs any sign-in, and records
+what is missing with Homebrew, asks the options, and records
 the answer in .local/integrations.json: enabled with its options, or declined.
 The launcher offers a skill only for an enabled integration whose own check
 passes at start (dev/local_skills.py). Run init again to change an answer.
@@ -89,31 +89,6 @@ def ensure_all(needs):
 
 # ---- the integrations ---------------------------------------------------------
 
-def atlassian(previous):
-    """Jira and Confluence, through Atlassian's Teamwork Graph CLI."""
-    if not ensure_all([Need("twg", "Atlassian's Teamwork Graph CLI", "--cask teamwork-graph-cli")]):
-        return None
-    twg = which("twg")
-    def signed_in():
-        return subprocess.run([twg, "doctor", "--basic"], capture_output=True, timeout=60).returncode == 0
-    if signed_in():
-        say("  ✓ signed in (twg doctor --basic)")
-    else:
-        say("  ✗ not signed in to Atlassian")
-        if not ask("    Sign in now (twg login opens your browser)?"):
-            return None
-        subprocess.run([twg, "login"])
-        if not signed_in():
-            say("    twg doctor --basic still fails; run ./aurora init atlassian once twg login works")
-            return None
-        say("  ✓ signed in")
-    settings = {"path": twg}
-    site = ask_text("  Atlassian site, if your account has several (leave empty for the default)", previous.get("site", ""))
-    if site:
-        settings["site"] = site
-    return settings
-
-
 SERENA_LANGUAGES = {
     "python": ([], "bundled with Serena"),
     "typescript": ([Need("node", "Node.js, for the TypeScript and JavaScript server", "node")], "Node.js"),
@@ -167,31 +142,9 @@ def finder(previous):
     return {"repos": repos}
 
 
-def intellij(previous):
-    """IntelliJ IDEA's own MCP server, on loopback: navigate, inspect, refactor."""
-    apps = [p for d in ("/Applications", str(Path.home() / "Applications")) for p in Path(d).glob("IntelliJ IDEA*.app")]
-    if not apps:
-        say("  ✗ IntelliJ IDEA is not installed")
-        if not ask("    Install IntelliJ IDEA Community (brew install --cask intellij-idea-ce)?", default=False):
-            return None
-        if subprocess.run([which("brew") or "brew", "install", "--cask", "intellij-idea-ce"]).returncode != 0:
-            return None
-    else:
-        say(f"  ✓ {apps[0].name}")
-    say("  Turn on its MCP server: Settings → Tools → MCP Server, and note its port.")
-    port = ask_text("  The MCP server's port", str(previous.get("port", 64342)))
-    if not port.isdigit() or not 1 <= int(port) <= 65535:
-        say("    not a port number; IntelliJ is left out")
-        return None
-    say("  Aurora talks to IntelliJ only without the gateway: start it with ./aurora up --no-gateway.")
-    return {"port": int(port)}
-
-
 INTEGRATIONS = {
     "fzf": ("File search", "search filenames in chosen checkouts and request approval for previews", finder),
-    "atlassian": ("Jira and Confluence", "lets the agent search and read Jira issues and Confluence pages, read-only, each call approved", atlassian),
     "serena": ("Serena", "lets the agent navigate and edit a project's code by its symbols, each call approved", serena),
-    "intellij-idea": ("IntelliJ IDEA", "lets the agent navigate, inspect and refactor code through your IDE, each call approved", intellij),
 }
 
 

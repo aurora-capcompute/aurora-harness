@@ -14,8 +14,8 @@
         "max_stream_bytes": 34359738368
       },
       "syscalls": [
-        {"name": "GET", "domains": [{"domain": "*"}], "labels": ["untrusted_web"], "taints": ["secret", "confidential", "atlassian_data"]},
-        {"name": "HEAD", "domains": [{"domain": "*"}], "labels": ["untrusted_web"], "taints": ["secret", "confidential", "atlassian_data"]}
+        {"name": "GET", "domains": [{"domain": "*"}], "labels": ["untrusted_web"], "taints": ["secret", "confidential"]},
+        {"name": "HEAD", "domains": [{"domain": "*"}], "labels": ["untrusted_web"], "taints": ["secret", "confidential"]}
       ]
     }
   ]
