@@ -7,7 +7,7 @@
 #                                  start aurora-dist, the gateway to other Aurora instances
 #                                  and the UI, and open the UI; --no-gateway leaves
 #                                  the gateway out, --no-admin the UI's skill editing
-#   ./aurora init --workspace-only   prepare the local Docker workspace image
+#   ./aurora init --workspace-only   prepare the Docker image, to run workspaces in Docker
 #   ./aurora init [NAME…]          set up the skills that need something on this machine (file search,
 #                                  Serena): checks it, offers to install what is missing with
 #                                  Homebrew, asks their options; run again to change an answer
@@ -44,9 +44,10 @@
 #   ./aurora unarchive SESSION…    bring archived sessions back as they were
 #   ./aurora api METHOD PATH [JSON]   raw call to the /v1 API over the socket
 #   ./aurora check                 a self-test with a fake model: needs no key, touches no data
-#   ./aurora rebuild [--src DIR] [--workspace]
+#   ./aurora rebuild [--src DIR] [--workspace] [--machine]
 #                                  build pinned sources, or local checkouts with --src DIR
-#                                  or --workspace (uses go.work)
+#                                  or --workspace (uses go.work); --machine also builds the
+#                                  workspace machine (QEMU and its Linux; needs Docker, uv, brew)
 #   ./aurora reset                 stop, and delete every local session (.local/data)
 #   ./aurora mcp …                 optional MCP servers beside Aurora (serena: code by symbols):
 #                                  add, start, stop; ./aurora mcp help
@@ -261,7 +262,9 @@ start_dist() { # DATA SKILLS LOG PIDFILE [extra flags…]
   # Only nohup is backgrounded, so $! is the server's own pid.
   (cd "$data" || exit 1
    AURORA_WORKSPACE_IMAGE_ID="$(python3 -I "$ROOT/dev/workspace_image.py" "$LOCAL" --id)"
-   export AURORA_WORKSPACE_IMAGE_ID
+   # The compute and workspace skills run in this machine. AURORA_WORKSPACE_ENGINE=docker
+   # in .env, or "engine": "docker" in a skill, uses Docker instead.
+   export AURORA_WORKSPACE_IMAGE_ID AURORA_MACHINE_DIR="$BIN/machine"
    nohup "$BIN/aurora-dist" -data "$data" -programs "$PROGRAMS" -skills "$skills_dir" "$@" >>"$log" 2>&1 &
    echo $! > "$pidfile")
   local sock="$data/aurora.sock"
@@ -703,13 +706,14 @@ if actual != expected:
 
 # Keep the release pins separate from BUILD.json, which also records local builds.
 cmd_rebuild() (
-  local src="" gateway="" workspace=0 repo commit state stage
+  local src="" gateway="" workspace=0 machine=0 repo commit state stage
   local sources=() cargo_flags=(--release) go_flags=(-trimpath -ldflags "-s -w")
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --src) src="${2:?--src needs a directory}"; shift 2 ;;
       --workspace) workspace=1; shift ;;
-      *) die "rebuild takes --src DIR and --workspace" ;;
+      --machine) machine=1; shift ;;
+      *) die "rebuild takes --src DIR, --workspace and --machine" ;;
     esac
   done
   export PATH="/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:$HOME/.cargo/bin:$HOME/go/bin:$PATH"
@@ -772,6 +776,18 @@ cmd_rebuild() (
     cp "${CARGO_TARGET_DIR:-$src/aurora-gateway/target}/release/aurora-gateway" "$stage/bin/"
   fi
 
+  # The workspace machine changes rarely and takes minutes and Docker to
+  # build, so only when asked, or when there is none.
+  if [[ $machine == 1 || ! -f "$BIN/machine/vmlinuz" ]]; then
+    say "building the workspace machine (QEMU, Linux and its image)"
+    "$src/aurora-dist/machine/build.sh" guest "$stage/bin/machine"
+    "$src/aurora-dist/machine/build.sh" qemu-mac "$stage/bin/machine"
+    cp "$src/aurora-dist/machine/SOURCES.md" "$stage/bin/machine/"
+    # The GPL parts' own source and build travel with them.
+    mkdir "$stage/bin/machine/source"
+    cp "$src"/aurora-dist/machine/{README.md,build.sh,aurora.mak,9pnet_port.c,guest.Dockerfile,qemu-android.Dockerfile} "$stage/bin/machine/source/"
+  fi
+
   local pins
   pins="$(cd "$src/aurora-dist" && go list -m -f '{{.Path}} {{.Version}}' github.com/aurora-capcompute/aurora-capcompute github.com/aurora-capcompute/capcompute)"
   python3 - "$stage/BUILD.json" "$(cat "$ROOT/VERSION")" "$(platform)" "$workspace" "$(go env GOVERSION)" "$(rustc --version | cut -d' ' -f2)" "$pins" "${sources[@]}" <<'PY'
@@ -788,11 +804,12 @@ open(out, "a").write("\n")
 PY
   # A failed fetch or compilation leaves the installed release intact.
   mkdir -p "$PROGRAMS" "$BIN"
+  if [[ -d "$stage/bin/machine" ]]; then rm -rf "$BIN/machine"; fi
   mv -f "$stage/bin/"* "$BIN/"
   mv -f "$stage/programs/"* "$PROGRAMS/"
   mv -f "$stage/BUILD.json" "$ROOT/"
   rm -f "$BIN/aurora-debug-ui" "$BIN/aurora-ui" # aurora-dist serves the UI now
-  (cd "$ROOT" && shasum -a 256 bin/*/* programs/* > SHA256SUMS)
+  (cd "$ROOT" && find bin programs -type f ! -name ".*" | LC_ALL=C sort | tr "\n" "\0" | xargs -0 shasum -a 256 > SHA256SUMS)
   say "built $(platform): $(du -sh "$BIN" | cut -f1) of binaries; BUILD.json and SHA256SUMS updated"
 )
 
@@ -1009,9 +1026,6 @@ case "${1:-up}" in
       exec python3 -I "$ROOT/dev/workspace_image.py" "$LOCAL"
     fi
     cmd_init "$@"
-    if [[ $# == 0 ]]; then
-      python3 -I "$ROOT/dev/workspace_image.py" "$LOCAL" || say "Workspace skipped. Retry with ./aurora init --workspace-only"
-    fi
     ;;
   secrets) shift; cmd_secrets "$@" ;;
   down)    cmd_down ;;

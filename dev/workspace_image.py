@@ -13,6 +13,8 @@ SOCKET = "unix:///var/run/docker.sock"
 
 
 RECIPE = HERE / "workspace.Dockerfile"
+# The image aurora-dist runs when a skill's engine is docker and it names none.
+IMAGE = "aurora-workspace:1"
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
 
 
@@ -43,8 +45,6 @@ def prepare(config, pin, recipe, digest):
     def run(*args, **kwargs):
         return subprocess.run([docker, "--host", SOCKET, *args], cwd=config, env=env, **kwargs)
 
-    skill = json.loads((HERE.parent / "skills/workspace.json.in").read_text())
-    image = skill["drivers"][0]["settings"]["image"]
     if run("version", "--format", "{{.Server.Version}}", capture_output=True, timeout=15).returncode:
         sys.exit("Workspace cannot reach Docker on /var/run/docker.sock. Start your local engine.")
 
@@ -56,10 +56,10 @@ def prepare(config, pin, recipe, digest):
     if previous and installed(previous) == previous:
         print(f"Verified local workspace image {previous}.")
         return
-    print(f"Building {image} from public Alpine packages. No project directories are sent.", flush=True)
+    print(f"Building {IMAGE} from public Alpine packages. No project directories are sent.", flush=True)
     # Buildx writes the result ID directly. A pre-existing tag is never a trust source.
     iid = config / "image.id"
-    if run("build", "--load", "--iidfile", str(iid), "--tag", image, "-", input=recipe).returncode:
+    if run("build", "--load", "--iidfile", str(iid), "--tag", IMAGE, "-", input=recipe).returncode:
         sys.exit("Workspace image build failed. Check Docker Buildx and public image and package access.")
     image_id = iid.read_text().strip()
     if not IMAGE_ID.fullmatch(image_id) or installed(image_id) != image_id:

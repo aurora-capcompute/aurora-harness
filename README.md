@@ -250,33 +250,43 @@ HTTP 200 body to an artifact after approval. The bundled web skill cannot upload
 ### Offline shell in local chat
 
 Select **workspace** in the loopback UI or ask the agent to load it.
-Run `./aurora init --workspace-only` to prepare the local image without
-changing any other settings. Full `./aurora init` also runs this step.
+It runs in a small virtual machine that comes with Aurora, as **compute**
+does: a Linux of its own with Bash, Git, Python 3, ripgrep, jq, yq, fd and
+fzf, no network, and no more of your files than you approve. There is nothing
+to install. It starts in under a second and is thrown away after the run. At
+most four are open at once, each using up to 1 GB of memory.
+
+**To use Docker instead**, for both skills, put `AURORA_WORKSPACE_ENGINE=docker`
+in `.env` and restart. For one skill, set **engine** to `docker` in **Admin →
+Skills**. Then run `./aurora init --workspace-only` once to prepare the image.
 Setup uses Docker with Buildx and the engine on `/var/run/docker.sock`.
-The first build downloads Alpine from Docker Hub and installs Bash, Git,
-Python 3, ripgrep, jq, yq, fd and fzf from the Alpine repositories.
+The first build downloads Alpine from Docker Hub and installs the same tools
+from the Alpine repositories.
 The builder receives only the Dockerfile and uses an empty Docker config.
 The Dockerfile pins the Alpine base by digest. Package versions are resolved
 at build time. Setup records the recipe hash and verified build ID in
 `.local/workspace-image.json`. It never adopts a pre-existing tag. After an
 upgrade or recipe change, run `./aurora init --workspace-only` and restart
-Aurora. Subsequent runs reuse the recorded ID. If Docker is unavailable,
-full initialization continues and you can retry the image step later.
-
+Aurora. Subsequent runs reuse the recorded ID.
 The agent cannot build or pull images. To change the image, choose a trusted
-local Linux image with `/bin/sh` and `sleep` and enter its full `sha256:` image ID in **Admin → Skills → workspace
-→ image**.
+local Linux image with `/bin/sh` and `sleep` and enter its full `sha256:` image
+ID as the skill's **image**.
+
+Docker is faster with many small files, such as adding hundreds of files to
+Git. The machine keeps commands further from your files: see
+[how the two compare](bin/darwin-arm64/machine/source/README.md).
 
 Ask Aurora to open an absolute project path read-only and run `pwd` and
-`ls -la` there. Review the path, image and mode before you approve. Commands
+`ls -la` there. Review the path and mode before you approve. Commands
 run in `/workspace` with loopback only and share `/tmp` until close or
 expiry after one hour. Each run needs a fresh mount approval.
 
 Aurora covers existing sockets, named pipes and device files with empty
-read-only files in the container. The rest of each project stays available.
+read-only files in the workspace. The rest of each project stays available.
 `open` and `status` list these paths and original types in `masked`. If Aurora
-cannot verify a mask, it denies access. This is a live mount. Keep new sockets,
-pipes and devices out of the tree until the workspace closes.
+cannot verify a mask, it denies access. This is a live mount. With Docker, keep
+new sockets, pipes and devices out of the tree until the workspace closes. The
+machine shows those as empty files too.
 
 Only mount trusted trees free of credentials. Hidden files and
 Git history are readable. Output is journaled and can reach the model.
@@ -546,4 +556,6 @@ left out.
 
 ## License
 
-Apache 2.0: see `LICENSE` and `NOTICE`.
+Apache 2.0: see `LICENSE` and `NOTICE`. The workspace machine in
+`bin/*/machine/` holds programs of others, QEMU and Linux among them, under
+their own licenses: its `SOURCES.md` says which, and where their sources are.
