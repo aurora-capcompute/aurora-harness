@@ -3,8 +3,9 @@
     python3 -I dev/fake-model.py [port]      # default 18999
 
 It answers the agent deterministically from the last user message:
+  - "Check the session catalog.": verifies the default tools and reads the local catalog
   - contains "tool":     reasoning + a web GET of https://example.com/ and a
-                         memory__list, then (after the tool results) a Markdown answer
+                         memory__read, then (after the tool results) a Markdown answer
   - contains "approval": the same, but GET https://example.org/ (grant it with
                          require_approval to exercise the approval flow)
   - contains "abort":    opens a section (sys_begin), fetches https://example.com/,
@@ -96,15 +97,26 @@ def reply(body):
                 str(m.get("content", "")).startswith(("Note from the host:", "[Host reminder]")))]
     user = next((m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), "")
     text = str(user).lower()
-    # The advisor reads the agent's whole conversation: it is answered before
-    # any word in it picks a mode.
+    # Handle advice before the bounded transcript can trigger another mode.
     if "The agent asks you:" in str(user):
         return {"role": "assistant", "content": "Advisor: I read %d messages; check the plan twice." % str(user).count("\n### ")}
+    if text == "check the session catalog.":
+        tools = {t["function"]["name"] for t in body.get("tools", [])}
+        required = {"memory__read", "memory__put", "compute__run", "compute__mount",
+                    "compute__publish", "artifacts__save"}
+        if ("aurora_cache" in body or not required <= tools or
+                any(t.startswith("journal__") for t in tools)):
+            return {"role": "assistant", "content": "Unexpected model request."}
+        if messages[-1]["role"] != "tool":
+            return call("memory__read", {"path": "/memory/catalog.json"})
+        ok = "available" in messages[-1]["content"]
+        return {"role": "assistant", "content": "Catalog checked." if ok else "Catalog unavailable."}
     if "abort" in text:
         last = messages[-1] if messages else {}
         tool = last.get("name") if last.get("role") == "tool" else None
         if tool is None:
-            return call("sys_begin", {})
+            journal = any(t["function"]["name"] == "record_finding" for t in body.get("tools", []))
+            return call("sys_begin", {"summary": "Check the page.", "evidence": []} if journal else {})
         if tool == "sys_begin":
             return call("web__GET", {"url": "https://example.com/"})
         if ABORTS["count"] < 2:
@@ -149,7 +161,7 @@ def reply(body):
                 "content": "Let me look that up.",
                 "tool_calls": [
                     {"id": "call_1", "type": "function", "function": {"name": "web__GET", "arguments": json.dumps({"url": url})}},
-                    {"id": "call_2", "type": "function", "function": {"name": "memory__list", "arguments": json.dumps({})}}]}
+                    {"id": "call_2", "type": "function", "function": {"name": "memory__read", "arguments": json.dumps({"path":"/memory/catalog.json"})}}]}
     if "diagram" in text:
         return {"role": "assistant", "reasoning_content": "A diagram answers this.",
                 "content": "Here is the diagram:\n\n```mermaid\nflowchart TD\n  A[\"Edward III<br/>1327–1377\"] --> B[Edward, the Black Prince]\n"

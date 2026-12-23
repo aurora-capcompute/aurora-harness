@@ -5,6 +5,7 @@
 
 # Everything the server writes: sessions, logs, the audit key, browser profiles.
 .local/
+aurora.local.json
 
 # Your documents and the lessons the agent saved.
 docs/*

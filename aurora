@@ -113,7 +113,6 @@ load_env() {
     if keychain_on; then die "no model key: ./aurora secrets set LLM_KEY keeps it in the Keychain"; fi
     die "AURORA_SECRET_LLM_KEY is empty in $ENV_FILE: put the model's key there"
   fi
-  : "${AURORA_UI_ADDR:=127.0.0.1:8090}"
 }
 
 # Secrets live in the macOS login Keychain, as generic passwords of the
@@ -293,6 +292,20 @@ cmd_up() {
   done
   chosen=$gateway
   load_env
+  local name settings line
+  settings="$(python3 -I "$ROOT/dev/runtime.py")" || die "Cannot load runtime settings"
+  while IFS= read -r line; do
+    name=${line%%=*}
+    if [[ -z ${!name+x} ]]; then export "$line"; fi
+  done <<< "$settings"
+  case "$AURORA_UI_ADDR" in
+    localhost:*) AURORA_UI_ADDR="127.0.0.1:${AURORA_UI_ADDR#localhost:}" ;;
+  esac
+  [[ "$AURORA_UI_ADDR" =~ ^(127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})$ ]] &&
+    (( BASH_REMATCH[2] <= 65535 )) || die "Use a loopback address and a valid UI port"
+  if [[ -n ${AURORA_PROJECT_ROOTS+x} && -z ${AURORA_FILE_ROOTS+x} ]]; then
+    export AURORA_FILE_ROOTS="${AURORA_PROJECT_ROOTS:+$AURORA_PROJECT_ROOTS:}$ROOT/docs"
+  fi
   pid_alive dist && die "already running; use ./aurora restart"
   binaries
   if [[ $gateway == 1 && ! -x "$BIN/aurora-gateway" ]]; then
@@ -332,7 +345,6 @@ cmd_up() {
   mkdir "$opt_in"
   python3 -I "$ROOT/dev/local_skills.py" "$opt_in"
   if compgen -G "$INSTALLED/*.json" >/dev/null; then cp "$INSTALLED"/*.json "$opt_in/"; fi
-  ln -s "$ROOT/skills/workspace.json.in" "$opt_in/workspace.json"
   if declined serena; then rm -f "$opt_in"/serena-*.json; fi
   if [[ $gateway == 1 && -f "$opt_in/intellij-idea.json" ]]; then
     die "IntelliJ access requires ./aurora up --no-gateway"
@@ -342,8 +354,9 @@ cmd_up() {
   # API, and sends the UI's Peers to the gateway's socket, which the gateway
   # opens once it starts.
   say "starting aurora-dist (socket $SOCK, UI http://$AURORA_UI_ADDR)"
-  local dist_flags=(-docs "$ROOT/docs" -skills-opt-in "$opt_in" -default-profile "${AURORA_DEFAULT_PROFILE:-base}"
+  local dist_flags=(-docs "$ROOT/docs" -skills-opt-in "$opt_in" -config "$ROOT/aurora.json"
     -addr "$AURORA_UI_ADDR" -ui)
+  [[ -z ${AURORA_DEFAULT_PROFILE:-} ]] || dist_flags+=(-default-profile "$AURORA_DEFAULT_PROFILE")
   [[ $admin == 1 ]] && dist_flags+=(-admin)
   [[ $gateway == 1 ]] && dist_flags+=(-gateway "unix://$GW_SOCK")
   keychain_on && dist_flags+=(-keychain "$KEYCHAIN")
@@ -607,9 +620,17 @@ check_cleanup() {
 cmd_check() {
   binaries
   command -v python3 >/dev/null || die "check needs python3 (xcode-select --install)"
-  local dir port skills_dir file
-  port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+  local dir port ui_port skills_dir file
+  read -r port ui_port < <(python3 -I - <<'PYTHON'
+import socket
+with socket.socket() as model, socket.socket() as ui:
+    for listener in (model, ui):
+        listener.bind(("127.0.0.1", 0))
+    print(model.getsockname()[1], ui.getsockname()[1])
+PYTHON
+  )
   dir="$(mktemp -d /tmp/aurora-check.XXXXXX)"
+  dir="$(cd "$dir" && pwd -P)"
   skills_dir="$dir/skills"; mkdir -p "$skills_dir"
   for file in "$ROOT"/skills/*.json; do [[ $(basename "$file") == model.json ]] || ln -s "$file" "$skills_dir/"; done
   ln -s "$ROOT/skills/profiles" "$skills_dir/"
@@ -624,35 +645,55 @@ EOF
   CHECK_MODEL="$(cat "$dir/model.pid")" CHECK_DIR="$dir"
   trap check_cleanup EXIT
   say "starting a throwaway aurora-dist with the fake model"
-  export AURORA_SECRET_LLM_KEY=check
+  unset AURORA_SECRET_LLM_KEY_FILE
+  export AURORA_SECRET_LLM_KEY=fixture-llm-key AURORA_PROJECT_ROOTS="$dir/repo" AURORA_FILE_ROOTS="$dir/repo"
   # Compile the integrations with disposable bindings. Do not invoke them.
   mkdir -p "$dir/docs" "$dir/repo/.git" "$dir/opt-in"
   local fixture_repo="$dir/repo"
   HOME="$dir" AURORA_IDEA_PORT=12345 AURORA_TWG_PATH=/usr/bin/false AURORA_TWG_PROFILE=default AURORA_TWG_SITE= \
     AURORA_GIT_REPOS="$fixture_repo" AURORA_FZF_ROOTS="$fixture_repo" python3 -I "$ROOT/dev/local_skills.py" --no-probe "$dir/opt-in"
-  start_dist "$dir/data" "$skills_dir" "$dir/dist.log" "$dir/dist.pid" -docs "$dir/docs" -skills-opt-in "$dir/opt-in" -default-profile base
+  [[ -s "$dir/opt-in/workspace.json" ]] || die "Missing workspace binding"
+  python3 -I - "$ROOT/aurora.json" "$dir/aurora.json" "$port" <<'PYTHON'
+import json, pathlib, sys
+cfg = json.loads(pathlib.Path(sys.argv[1]).read_text())
+cfg.pop("addr", None)
+cfg["flow"]["trusted_models"] = ["http://127.0.0.1:" + sys.argv[3] + "/v1"]
+pathlib.Path(sys.argv[2]).write_text(json.dumps(cfg))
+PYTHON
+  start_dist "$dir/data" "$skills_dir" "$dir/dist.log" "$dir/dist.pid" -docs "$dir/docs" -skills-opt-in "$dir/opt-in" -config "$dir/aurora.json" -ui -addr "127.0.0.1:$ui_port"
   SOCK="$dir/data/aurora.sock"
+  # The Unix socket must not offer local UI grants.
   api GET /v1/skills | python3 -c '
+import json, sys
+if {"workspace", "compute"}.intersection(s["name"] for s in json.load(sys.stdin)):
+    sys.exit("local UI skills exposed on socket")'
+  curl -q --noproxy '*' -fsS "http://127.0.0.1:$ui_port/v1/skills" | python3 -c '
 import json, os, sys
 skills = json.load(sys.stdin)
 for skill in skills:
     error = skill.get("error") or skill.get("invalid")
     if error:
         sys.exit(skill["name"] + ": " + error)
-expected = {"atlassian", "intellij-idea"}
+if not any(s["name"] == "compute" and not s.get("opt_in") for s in skills):
+    sys.exit("missing base compute grant")
+expected = {"atlassian", "intellij-idea", "workspace"}
 if os.path.isfile(sys.argv[1]):
     expected.add("fzf")
-if {s["name"] for s in skills if s.get("opt_in")} != expected:
-    sys.exit("unexpected opt-in skills")' "$dir/opt-in/fzf.json"
+actual = {s["name"] for s in skills if s.get("opt_in")}
+if actual != expected:
+    sys.exit(f"unexpected opt-in skills {sorted(actual)}, expected {sorted(expected)}")' "$dir/opt-in/fzf.json"
 
   local session proc snap status
   session="$(api POST /v1/sessions '{}' | json 'd["session"]["id"]')"
-  proc="$(api POST "/v1/sessions/$session/processes" '{"input":"Say hello."}' | json 'd["id"]')"
+  proc="$(api POST "/v1/sessions/$session/processes" '{"input":"Check the session catalog."}' | json 'd["id"]')"
   for _ in $(seq 1 60); do
     snap="$(api GET "/v1/processes/$proc")"
     status="$(json 'd["status"]' <<<"$snap")"
     case "$status" in
-      completed) say "ok: the agent answered, and $(api GET /v1/skills | json 'len(d)') skills compile"; return 0 ;;
+      completed)
+        [[ "$(json 'd.get("answer","")' <<<"$snap")" == "Catalog checked." ]] || die "the agent could not verify the default tools and session catalog"
+        say "ok: the agent read the session catalog, and $(api GET /v1/skills | json 'len(d)') skills compile"
+        return 0 ;;
       failed|stopped|interrupted|broken) die "the run $status: $(json 'd.get("error","")' <<<"$snap")" ;;
     esac
     sleep 0.5
@@ -662,7 +703,7 @@ if {s["name"] for s in skills if s.get("opt_in")} != expected:
 
 # Keep the release pins separate from BUILD.json, which also records local builds.
 cmd_rebuild() (
-  local src="" workspace=0 repo commit state stage
+  local src="" gateway="" workspace=0 repo commit state stage
   local sources=() cargo_flags=(--release) go_flags=(-trimpath -ldflags "-s -w")
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -684,6 +725,17 @@ cmd_rebuild() (
     src="$(cd "${src:-$(dirname "$ROOT")}" && pwd)"
     [[ $workspace == 1 ]] && export GOWORK="$src/go.work" || export GOWORK=off
     for repo in "${SOURCES[@]}"; do
+      # A local-only installation may omit the gateway checkout. Only
+      # use the exact release source already cached on this machine.
+      if [[ $workspace == 1 && $repo == aurora-gateway && ! -e "$src/$repo" ]]; then
+        . "$ROOT/dev/pinned.sh"
+        gateway="$stage/$repo"
+        commit="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$ROOT/dev/upstream.json" "$repo")"
+        say "using cached $repo at $commit"
+        AURORA_OFFLINE=1 export_pin "$repo" "$commit" "$gateway"
+        sources+=("$repo" "$commit" clean)
+        continue
+      fi
       [[ -d "$src/$repo" ]] || die "missing $repo in $src"
       commit="$(git -C "$src/$repo" rev-parse HEAD)" || die "$repo has no commit"
       if [[ -n "$(git -C "$src/$repo" status --porcelain)" ]]; then state=dirty; else state=clean; fi
@@ -712,8 +764,13 @@ cmd_rebuild() (
   say "building aurora-dist (with the UI) for $(platform)"
   go -C "$src/aurora-dist" build "${go_flags[@]}" -o "$stage/bin/aurora-dist" ./cmd/aurora-dist
   say "building aurora-gateway (Rust)"
-  (cd "$src/aurora-gateway" && cargo build "${cargo_flags[@]}")
-  cp "${CARGO_TARGET_DIR:-$src/aurora-gateway/target}/release/aurora-gateway" "$stage/bin/"
+  if [[ -n $gateway ]]; then
+    (cd "$gateway" && CARGO_HOME="$ROOT/.cache/cargo" CARGO_TARGET_DIR="$ROOT/.cache/target" cargo build --offline --locked --release)
+    cp "$ROOT/.cache/target/release/aurora-gateway" "$stage/bin/"
+  else
+    (cd "$src/aurora-gateway" && cargo build "${cargo_flags[@]}")
+    cp "${CARGO_TARGET_DIR:-$src/aurora-gateway/target}/release/aurora-gateway" "$stage/bin/"
+  fi
 
   local pins
   pins="$(cd "$src/aurora-dist" && go list -m -f '{{.Path}} {{.Version}}' github.com/aurora-capcompute/aurora-capcompute github.com/aurora-capcompute/capcompute)"

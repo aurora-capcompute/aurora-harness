@@ -83,6 +83,27 @@ def recorded():
         return {}
 
 
+def finder_defaults(state):
+    # An explicit override (including an empty value) replaces all defaults.
+    if "AURORA_FZF_ROOTS" in os.environ:
+        return []
+    # Earlier installations kept the finder roots under git.
+    choice = state.get("fzf", state.get("git"))
+    repos = os.environ.get("AURORA_GIT_REPOS")
+    if not repos and choice is not None and not choice.get("enabled"):
+        return []
+    paths = [Path(p) for p in (repos.split(os.pathsep) if repos else (choice or {}).get("repos", []))]
+    if "AURORA_PROJECT_ROOTS" in os.environ:
+        paths = [Path(p) for p in os.environ["AURORA_PROJECT_ROOTS"].split(os.pathsep) if p]
+    elif any(not p.is_absolute() or not (p / ".git").exists() for p in paths):
+        raise ValueError("AURORA_GIT_REPOS requires absolute paths to Git checkouts")
+    roots = sorted({str(p.resolve()) for p in paths})
+    docs = ROOT / "docs"
+    if docs.is_dir() and not docs.is_symlink():
+        roots.append(str(docs))
+    return roots
+
+
 def configured(probe=True, state=None):
     """Yield (name, skill) for each integration set up and working here, and
     (name, Unavailable) for one set up that cannot work. Probes run each
@@ -92,26 +113,15 @@ def configured(probe=True, state=None):
     def chose(name):
         entry = state.get(name, {})
         return entry if entry.get("enabled") else None
-    # Earlier installations kept the finder roots under git.
-    finder_choice = chose("fzf" if "fzf" in state else "git")
     twg_choice, idea_choice = chose("atlassian"), chose("intellij-idea")
-    repos = os.environ.get("AURORA_GIT_REPOS") or os.pathsep.join((finder_choice or {}).get("repos", []))
-    roots = []
-    if repos:
-        try:
-            paths = [Path(p) for p in repos.split(os.pathsep)]
-            if any(not p.is_absolute() or not (p / ".git").exists() for p in paths):
-                raise Unavailable("AURORA_GIT_REPOS requires absolute paths to Git checkouts")
-            roots = sorted({str(p.resolve()) for p in paths})
-        except Unavailable as why:
-            yield "fzf", why
-    if roots or os.environ.get("AURORA_FZF_ROOTS"):
-        try:
+    try:
+        roots = finder_defaults(state)
+        if roots or os.environ.get("AURORA_FZF_ROOTS"):
             finder = runpy.run_path(str(ROOT / "dev/fzf_skill.py"))["bind"](roots)
             if finder:
                 yield "fzf", finder
-        except ValueError as why:
-            yield "fzf", Unavailable(str(why))
+    except ValueError as why:
+        yield "fzf", Unavailable(str(why))
     try:
         binary = (find_twg(twg_choice.get("path", "")) if twg_choice else None) if not os.environ.get("AURORA_TWG_PATH") else find_twg()
         if binary:
@@ -135,10 +145,23 @@ def configured(probe=True, state=None):
             yield "intellij-idea", why
 
 
+def workspace_skill():
+    roots = os.environ.get("AURORA_PROJECT_ROOTS")
+    if roots == "":
+        return None
+    skill = json.loads((ROOT / "skills/workspace.json.in").read_text())
+    if roots:
+        skill["drivers"][0]["settings"]["roots"] = roots.split(os.pathsep)
+    return skill
+
+
 if __name__ == "__main__":
     args = sys.argv[1:]
     probe = "--no-probe" not in args
     out = Path([a for a in args if not a.startswith("--")][0])
+    workspace = workspace_skill()
+    if workspace:
+        (out / "workspace.json").write_text(json.dumps(workspace))
     for name, skill in configured(probe):
         if isinstance(skill, Unavailable):
             print(f"› {name}: not offered: {skill}", file=sys.stderr)

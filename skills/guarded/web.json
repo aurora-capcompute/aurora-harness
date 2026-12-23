@@ -5,7 +5,7 @@
     {
       "name": "web",
       "driver": "core.internet",
-      "version": "2.0",
+      "version": "2.1",
       "settings": {
         "timeout_ms": 20000,
         "max_response_bytes": 2097152

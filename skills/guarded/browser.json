@@ -5,7 +5,7 @@
     {
       "name": "browser",
       "driver": "core.browser",
-      "version": "2.0",
+      "version": "2.1",
       "settings": {"isolate_sessions": true},
       "syscalls": [
         {"name": "tabs", "domains": [{"domain": "*"}]},

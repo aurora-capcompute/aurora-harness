@@ -5,7 +5,7 @@
     {
       "name": "writer",
       "driver": "core.skills",
-      "version": "2.3",
+      "version": "2.4",
       "settings": {
         "may_grant": [
           "core.internet",

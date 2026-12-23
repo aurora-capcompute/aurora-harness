@@ -5,6 +5,11 @@ from pathlib import Path
 
 
 def tool(name):
+    configured = os.environ.get(f"AURORA_{name.upper()}_PATH")
+    if configured:
+        if not os.path.isabs(configured) or not os.path.isfile(configured) or not os.access(configured, os.X_OK):
+            raise ValueError(f"invalid {name} executable")
+        return configured
     for directory in ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"):
         path = Path(directory) / name
         if path.is_file() and os.access(path, os.X_OK):

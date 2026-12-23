@@ -19,6 +19,28 @@ def refused(probe=True, state=None):
 
 
 class HostSkillsTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        for name in ("skills", "dev"):
+            (root / name).symlink_to(local_skills.ROOT / name)
+        patcher = patch.object(local_skills, "ROOT", root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_docs_are_finder_defaults_only(self):
+        docs = local_skills.ROOT / "docs"
+        docs.mkdir()
+        with patch.dict(os.environ, {}, clear=True), patch.object(local_skills.runpy, "run_path", return_value={"bind": lambda roots: roots}):
+            self.assertEqual(offered(False), {"fzf": [str(docs)]})
+            self.assertEqual(offered(False, {"fzf": {"enabled": False}}), {})
+            os.environ["AURORA_GIT_REPOS"] = "."
+            self.assertEqual(offered(False), {})
+            self.assertIn("fzf", refused(False))
+            os.environ["AURORA_FZF_ROOTS"] = ""
+            self.assertEqual(list(local_skills.configured(False, {})), [])
+
     def test_file_finder_binding(self):
         import fzf_skill
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True), \

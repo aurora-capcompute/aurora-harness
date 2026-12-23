@@ -155,7 +155,7 @@ def serena(previous):
 
 
 def finder(previous):
-    answer = ask_text("  Repositories for filename search (absolute paths, comma-separated)",
+    answer = ask_text("  Extra repositories for filename search (docs included, absolute paths, comma-separated)",
                       ",".join(previous.get("repos", [])))
     repos = []
     for item in (p.strip() for p in answer.split(",") if p.strip()):
@@ -164,7 +164,7 @@ def finder(previous):
             repos.append(str(path))
         else:
             say(f"    {path} is not a Git checkout; left out")
-    return {"repos": repos} if repos else None
+    return {"repos": repos}
 
 
 def intellij(previous):

@@ -4,7 +4,7 @@
   "drivers": [{
     "name": "workspace",
     "driver": "core.workspace",
-    "version": "1.2",
+    "version": "1.3",
     "settings": {"image": "aurora-workspace:1", "max_timeout_seconds": 600},
     "syscalls": [
       {"name": "open", "require_approval": true},

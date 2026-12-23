@@ -99,6 +99,21 @@ header switches between this Aurora and a peer that granted it control.
 
 ## Settings
 
+`aurora.json` sets the UI address, default profile and flow policy. The
+`confidential_sources` labels also count as confidential. Only the exact
+model endpoints in `trusted_models` can receive chat without an extra host
+approval. Other external destinations require approval for confidential
+data. Review `trusted_mcp` before adding a server. Skill restrictions still
+apply. The runtime always protects `secret`.
+
+Use the ignored `aurora.local.json` for machine settings. For example,
+`{"addr":"127.0.0.1:8091","workspace":{"roots":["/absolute/project"]}}`
+limits project mounts and sets the default file search roots alongside
+`docs/`. An empty roots list disables project access. Omit roots to allow an operator to approve an arbitrary project directory.
+Every project mount requires approval. The optional `tools` object accepts absolute
+executable paths for `fd` and `fzf`. Environment overrides take precedence.
+Restart after edits.
+
 `.env` holds a few settings; `.env.example` explains each. A skill names a
 credential as `{"secret": "NAME"}`. On macOS its value lives in the login
 Keychain (service `aurora`, account `NAME`):
@@ -126,11 +141,11 @@ from the configured provider. Select compatible IDs and save the skill.
 A process runs with skills: each makes some driver instances (`"drivers":
 [{"name", "driver", "version", "settings", "syscalls"}]`: `web` is an instance
 of `core.internet`) and tells the model how to use them; the model's tools are
-named after the instances (`web__GET`, `memory__get`).
+named after the instances (`web__GET`, `memory__read`).
 
 **The base bundle.** A process that names no skills starts with the `base`
 profile (`skills/profiles/base.json`): `model`, `memory`, `writing`,
-`artifacts`, `web`, `gate`, `skill-loader` and `skill-writer`. Everything else
+`artifacts`, `compute`, `web`, `gate`, `skill-loader` and `skill-writer`. Everything else
 is installed and the skill loader adds it when a task needs it, without asking
 you: the investigation method (`investigation`, `progress`)
 when you ask for an investigation or a precise, verified answer; `browser`,
@@ -140,14 +155,13 @@ such as `{"skills":["model","memory","docs"]}` in `skills/profiles/reader.json`
 and set `AURORA_DEFAULT_PROFILE=reader`; a choice saved in **Admin → Profiles**
 takes precedence, and an explicit skill list always does.
 
-**Everyday defaults, guarded when you want.** The shipped skills ask you only
-for what is yours to decide: the agent writing or storing a skill for itself,
-a lesson saved into `docs/`, data from your company's tools (the Atlassian
-integration) going out to the web or the browser, the opt-in integrations' own
-approvals, and the few acts the agent puts to you with `gate`: a purchase or
-payment, sending a message or post, deleting your data, accepting terms. It
-adds skills, browses, clicks and types without asking, and a call cut off by a
-restart (web, memory, artifacts, the model) simply runs again.
+**Everyday defaults, guarded when you want.** The default loader can add
+installed skills without prompting. Browser clicks and typing can also proceed
+without a prompt. Aurora asks before reading classified memory pages, mounting
+protected data, publishing workbench files, streaming downloads or saving a
+shared lesson. Individual tools can require further approvals, including for
+sending confidential data to the web. Review the grants before use.
+
 `./aurora guard on` stores the guarded versions of those skills
 (`skills/guarded/`) as their newest, in effect at once: adding a skill and the
 browser's clicks, fields and keys ask first, and once a run has read your
@@ -159,12 +173,13 @@ says which each skill has.
 | Skill | Grants |
 | --- | --- |
 | `model` | DeepSeek, one connection: the model the agent runs on (`deepseek-flash`, strict tool calls, at its beta endpoint); the one it consults on a hard step (`deepseek-v4-pro`, `model__ask`, which reads the conversation so far); what you say (a recording, or a dropped audio file) as text (`stt`), a dropped picture described (`describe`), and an answer read aloud (`tts`) |
-| `web` | `GET` and `HEAD` on public pages and APIs. Company data (or data marked secret) in the run holds them for your approval; guarded, any private data does. |
+| `web` | `GET` and `HEAD` on public pages and APIs. Confidential data requires approval. A secret label blocks the request. |
 | `browser` | a real Firefox in a window: pages, snapshots, clicks, fields and keys; it hands the browser to you to sign in ([The browser](#the-browser)) |
 | `compute` | Offline shell for searching session files, transforming data and publishing results. Requires the local workspace image for execution. |
 | `memory` | a read-only ledger of visible tool calls and versioned notes for findings and follow-ups |
-| `artifacts` | files the agent makes for you (an HTML page, a document, data, an SVG picture): shown small in the chat and full screen on a click, with every version in the session's Artifacts |
-| `docs` | the Markdown documents in `docs/`, and saving a lesson there (a person approves each) |
+| `artifacts` | Save a file for the user. Use compute to inspect or transform existing files. |
+| `visualization` | On-demand guidance for diagrams and charts. Grants no tools. |
+| `docs` | Save a shared lesson with approval. Read documents through memory or search the library with compute. |
 | `gate` | asking you before an act that cannot be undone and is done in your name, or a choice that is yours |
 | `skill-loader` | list skills and add or remove them for the session, without asking (guarded: one approval per batch) |
 | `progress` | report material findings during a run |
@@ -179,19 +194,48 @@ active. Include the loader alongside `skill-writer` for proposal activation.
 
 ### Work with session files
 
-Add **compute** from the skill loader. It uses the same local image as
+Use `memory__read` for a single revision-visible file. Protected pages require
+approval for that page only, independent of compute mounts. Index pages
+inherit the labels of their source records. Direct reads need no container.
+
+For broad documentation searches, approve `compute__mount` with
+`documentation=true` and `labels=[]`. This copies the full indexed library,
+including shared lessons, into a read-only snapshot under `/memory/docs`.
+It grants no host directory access. Outputs inherit `docs_data` until the
+workbench is discarded. Read individual files with `memory__read`. The docs skill exposes only
+`remember` to the model. Use `~docs:` in the file finder to search local documentation by filename.
+
+Use `memory__read` on `/memory/ledger/index.jsonl`,
+`/memory/conversation/index.jsonl`, or `/memory/findings/current.jsonl`.
+Open the original `/memory/ledger/<id>/result.json` to verify evidence.
+A JSON pointer selects a field. Follow `coverage.next` for partial reads.
+Use JSON pointers only on ledger results. For an attachment, look up its
+exact ref in `/memory/versions/artifacts.jsonl`. The latest version under
+`/memory/artifacts/` may have changed since the message was sent.
+The model can call `memory__read` and `memory__put`. A separate hidden
+journal grant lets the agent restore state and check evidence across runs.
+
+In **History**, expand **Prompt cache by process and revision**. Each call
+counts once on the branch where it ran. Read rates use only input tokens
+from calls reporting cache reads. A missing counter means unknown.
+Anthropic Messages separates the initial tools, later additions and static
+instructions for caching. A grant change can still invalidate later blocks.
+Each process starts its own context.
+
+The base profile includes **compute**. It uses the same local image as
 **workspace** in a separate container without host projects or network access.
 
-1. Ask the agent to run `cat /memory/catalog.json` with `compute__run`.
-   The catalog lists groups of flow labels. Approve `compute__mount` only for
-   the labels the task needs. Outputs inherit the mounted labels.
+1. Read `/memory/catalog.json` with `memory__read`. Each group in `available`
+   lists the missing classifications and the count of entries behind them.
+   Approve `compute__mount` only for classifications the task needs.
+   Outputs inherit mounted classifications and the provenance of all visible
+   data. The runtime tracks `driver:` and `instance:` labels automatically.
 2. Search the read-only view with `rg` or `jq`. The view includes conversation
    turns, visible ledger entries, notes and their versions, findings, abort
-   messages and artifacts. A `local_data` mount also admits session uploads
+   messages and artifacts. A `confidential` mount also admits session uploads
    and annotations visible at the fork point, subject to other labels.
    The latest files live under `/memory/artifacts`. Browse all authorized
-   versions at `/memory/versions/artifacts/io/<id>/<name>`. When compute is
-   available, use `select_tools` to restore `memory__search` if needed.
+   versions at `/memory/versions/artifacts/io/<id>/<name>`. Use `memory__put` to save a concise note.
 3. Write temporary output to `/work`. Ask for `compute__publish` with
    `source=/work/report.md` and `destination=/memory/artifacts/report.md`.
    Approve the copy to keep it. Use `/memory/notes/summary.md` for a text note.
@@ -269,7 +313,7 @@ Environment variables still override for scripted setups:
 
 | Skill | Setting | Access |
 | --- | --- | --- |
-| `fzf` | `AURORA_FZF_ROOTS` | Trusted local directories for live file search. Defaults to configured Git roots. Set an empty value to disable. |
+| `fzf` | `AURORA_FZF_ROOTS` | Trusted local directories for live file search. Defaults to configured Git roots and `docs/`. Set an empty value to disable. |
 | `fzf` | `AURORA_GIT_REPOS` | Default search roots, as colon-separated absolute checkout paths. Use Git inside an approved workspace. |
 | `intellij-idea` | `AURORA_IDEA_PORT` | IntelliJ MCP on loopback at the configured port, path `/stream`. Navigate, inspect, edit and refactor. Start with `./aurora up --no-gateway`. |
 | `atlassian` | `AURORA_TWG_PATH` (optional) | Atlassian's [Teamwork Graph CLI](https://developer.atlassian.com/platform/teamwork-graph/twg-cli/) (`twg`), found on `PATH` when unset. Offered only when `twg doctor --basic` passes: sign in with `twg login`. Search and read Jira and Confluence. Optional `AURORA_TWG_PROFILE` and `AURORA_TWG_SITE` select an account and site. |
@@ -282,7 +326,7 @@ search filenames. Use `~:` to pick a root or `~app:src` to search only the
 Select a result to insert its root-relative path into the draft
 without reading the file. For an approved preview, use `%read_file(src/main.go)`
 or specify the checkout with `%read_file(app:src/main.go)`. File search
-defaults to configured Git roots. Set `AURORA_FZF_ROOTS` to a colon-separated
+defaults to configured Git roots and the local `docs/` directory. The finder does not follow symlinks. Search linked files under their registered source checkout. Set `AURORA_FZF_ROOTS` to a colon-separated
 list of absolute local directories to replace them, or an empty value to
 disable the finder. Restart after changes. Use trusted directories only.
 Names are searchable without approval and filename filters cannot identify
@@ -420,8 +464,8 @@ Run `./aurora rebuild` from this checkout alone. Install Git, Python 3,
 Go, Rust with the `wasm32-wasip1` target and the platform build tools
 (Xcode Command Line Tools on macOS) first.
 
-The first build fetches the exact GitHub commits in `dev/upstream.json`
-for the server, agent, UI and gateway. Go resolves the two compute modules
+A pinned build uses the exact GitHub commits in `dev/upstream.json`
+for the server (including the UI), agent and gateway. Go resolves the two compute modules
 and other dependencies from the modules' `go.mod` and `go.sum` files.
 Cargo uses the committed lockfiles. Git, Go and Cargo cache downloads under
 `.cache/`. Use `AURORA_OFFLINE=1 ./aurora rebuild` to require a populated
@@ -432,7 +476,9 @@ For development, `./aurora rebuild --workspace` uses the parent directory's
 `--src DIR` to select a different directory. With `--src DIR` alone the
 build uses those checkouts with Go workspace mode off. Both local modes
 expect capcompute, aurora-capcompute, aurora-dist, aurora-brains
-and aurora-gateway in the source directory.
+and aurora-gateway in the source directory. With `--workspace` only, a missing
+gateway checkout can use the exact release commit and Rust dependencies
+already in this harness’s build cache. This fallback always runs offline.
 
 Rebuild writes `bin/<os>-<arch>/`, `programs/`, `BUILD.json` and `SHA256SUMS`.
 These outputs never change the source pins.
