@@ -42,7 +42,6 @@ Then chat with the agent in the UI, or from the terminal:
 | `./aurora ask [-c] [-p PROGRAM] [-s SKILL,…] [-H] "…"` | run once and print the answer: `-c` continues the last session, `-s` names the skills (defaults to the active profile or all non-opt-in skills), `-H` reads no history |
 | `./aurora steer "…"` | tell the last session's running agent something: it reads it before its next step (in the UI, Send becomes Steer while a run works) |
 | `./aurora skills`, `tasks` | list the skills, or the calls waiting for approval |
-| `./aurora guard [on\|off]` | the guarded skills, or the everyday defaults again; no argument: which |
 | `./aurora archive SESSION…`, `archive --idle 30d`, `unarchive SESSION…` | archive sessions that run nothing (by id or name; `--idle`: every one idle that many days): compressed, out of memory and read-only until unarchived, as they were |
 | `./aurora api METHOD PATH [JSON]` | a raw call to the `/v1` API |
 | `./aurora check` | a self-test with a fake model: needs no key, touches no data |
@@ -156,20 +155,13 @@ such as `{"skills":["model","memory","docs"]}` in `skills/profiles/reader.json`
 and set `AURORA_DEFAULT_PROFILE=reader`; a choice saved in **Admin → Profiles**
 takes precedence, and an explicit skill list always does.
 
-**Everyday defaults, guarded when you want.** The default loader can add
-installed skills without prompting. Browser clicks and typing can also proceed
-without a prompt. Aurora asks before reading classified memory pages, mounting
+**What asks first.** The skill loader adds installed skills, and the browser
+clicks and types, without a prompt. Aurora asks before reading classified memory pages, mounting
 protected data, publishing workbench files, streaming downloads or saving a
 shared lesson. Individual tools can require further approvals, including for
-sending confidential data to the web. Review the grants before use.
-
-`./aurora guard on` stores the guarded versions of those skills
-(`skills/guarded/`) as their newest, in effect at once: adding a skill and the
-browser's clicks, fields and keys ask first, and once a run has read your
-files or documents, its web and browser calls wait for you, so private text
-cannot leave through a URL. It stays on across restarts and releases;
-`./aurora guard off` brings the everyday defaults back, and `./aurora guard`
-says which each skill has.
+sending confidential data to the web. Review the grants before use. To make a
+skill stricter, add `"require_approval": true` to a syscall in
+**Admin → Skills**.
 
 | Skill | Grants |
 | --- | --- |
@@ -182,7 +174,7 @@ says which each skill has.
 | `visualization` | On-demand guidance for diagrams and charts. Grants no tools. |
 | `docs` | Save a shared lesson with approval. Read documents through memory or search the library with compute. |
 | `gate` | asking you before an act that cannot be undone and is done in your name, or a choice that is yours |
-| `skill-loader` | list skills and add or remove them for the session, without asking (guarded: one approval per batch) |
+| `skill-loader` | list skills and add or remove them for the session, without asking |
 | `progress` | report material findings during a run |
 | `skill-writer` | writing a skill when none fits, and asking you to allow it (`core.skills`) |
 | `code-collaboration` | instructions only. Guides software design, implementation, debugging, refactoring and review |
@@ -402,15 +394,17 @@ confidence.
 ```sh
 uv tool install --python 3.13 'mlx-vlm>=0.8.6'                              # Apple's engine
 $(uv tool dir)/mlx-vlm/bin/hf download LiquidAI/LFM3-1.7B-MLX-4bit          # the model, 1 GB
-./aurora local install && ./aurora restart && ./aurora local install        # the skills, then the profiles
+./aurora local install && ./aurora restart                                  # its skills
 ./aurora local start                                                        # 1 to 2 GB of memory while it runs
 ```
 
-Then choose a profile in the composer: `local` (chat and code, no tools),
-`local-web` (public web pages too) or `local-tools` (web, offline commands,
+While it runs, the composer offers two more profiles: `local` (chat and code,
+no tools) and `local-tools` (web, offline commands,
 your folders, files and a confirmation gate, under one short set of rules, the
 skill `tools-local`; commands and folders need Docker and the image
-`aurora-workspace:1`). `./aurora local stop` frees the memory.
+`aurora-workspace:1`). `./aurora local stop` frees the
+memory and takes the profiles away. Each start writes them again, so save a
+change of yours as a profile of another name.
 
 The model picks the wrong tool now and then. An adapter (LoRA) trained on the
 rules of `tools-local` helps: `./aurora local start` loads one from
@@ -482,8 +476,7 @@ outlined before it acts. When a page needs you (a sign-in, a captcha, a
 payment), it hands the browser over: you do it, then answer its question in
 the UI or Slack, with a note if you like, and it goes on. It clicks, fills and
 types without asking, and asks you (`gate`) before buying, sending or deleting
-anything in your name; with `./aurora guard on`, clicking, filling a field or
-form, typing and pressing a key each require approval. It needs Firefox (`brew install --cask firefox`), found where it
+anything in your name. It needs Firefox (`brew install --cask firefox`), found where it
 installs or at `$AURORA_FIREFOX`.
 
 - **Separate sessions.** Each session has its own tabs and cookies. A sign-in

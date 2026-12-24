@@ -1,14 +1,15 @@
 # A small model on this Mac in place of DeepSeek, sourced by ./aurora for its
 # local command. MLX, Apple's engine, serves it on loopback behind a key kept
 # in the Keychain (LOCAL_MODEL_KEY); the skill model-local points the agent at
-# it, and the profiles local, local-web and local-tools run on it. local-tools
+# it, and the profiles local and local-tools run on it. local-tools
 # adds tools-local: web, offline commands, folders, files and a gate under one
 # short set of rules. An adapter (LoRA) in .local/local-model/tools-adapter/,
 # trained on those rules, is loaded over the model when it is there: it picks
 # the right tool more often. It takes 1 to 2 GB of
-# memory while it runs, so it starts and stops on its own.
+# memory while it runs, so it starts and stops on its own, and its profiles are
+# offered only while it runs.
 #
-#   ./aurora local install         the profiles and the skill (once), then restart Aurora
+#   ./aurora local install         the skills (once), then restart Aurora
 #   ./aurora local start | stop | status | logs
 
 LOCAL_MODEL="LiquidAI/LFM3-1.7B-MLX-4bit"
@@ -49,19 +50,36 @@ local_model_install() {
     cmp -s "$ROOT/local-model/$name.json" "$INSTALLED/$name.json" || fresh=1
     cp "$ROOT/local-model/$name.json" "$INSTALLED/"
   done
-  if [[ $fresh == 1 ]]; then
-    say "the skills model-local and tools-local are installed: ./aurora restart, then ./aurora local install once more for the profiles"
-    return
-  fi
-  healthy "$SOCK" || die "start Aurora first: ./aurora up"
-  for name in local local-web local-tools; do
-    api PUT "/v1/admin/profiles/$name" "$(cat "$ROOT/local-model/profiles/$name.json")" >/dev/null
-    say "profile $name is ready"
+  if [[ $fresh == 1 ]]; then say "the skills model-local and tools-local are installed: ./aurora restart, then ./aurora local start"
+  else say "the skills model-local and tools-local are installed already"; fi
+}
+
+# local_model_running looks at the process too: after a reboot the recorded pid
+# may be another program's.
+local_model_running() {
+  pid_alive local-model && [[ "$(ps -o command= -p "$(cat "$RUN/local-model.pid")")" == *mlx_vlm* ]]
+}
+
+# local_model_profiles offers the profiles local and local-tools while the model
+# runs, and takes them away while it does not, so no one picks a profile that
+# cannot answer. Aurora picks them up at once; while it is down, its next start
+# does this.
+local_model_profiles() {
+  healthy "$SOCK" || return 0
+  local file name out
+  for file in "$ROOT"/local-model/profiles/*.json; do
+    name="$(basename "$file" .json)"
+    if local_model_running; then
+      out="$(request "$SOCK" PUT "/v1/admin/profiles/$name" "$(cat "$file")")" ||
+        say "the profile $name could not be added (./aurora local install, then ./aurora restart): $out"
+    elif out="$(request "$SOCK" GET /v1/profiles)" && [[ $out == *"\"$name\":"* ]]; then
+      out="$(request "$SOCK" DELETE "/v1/admin/profiles/$name")" || say "the profile $name stays but cannot answer now (if it is the default, choose another in Admin → Profiles): $out"
+    fi
   done
 }
 
 local_model_start() {
-  pid_alive local-model && { say "the local model runs already"; return; }
+  local_model_running && { local_model_profiles; say "the local model runs already"; return; }
   local server; server="$(command -v mlx_vlm.server || true)"
   [[ -n $server ]] || server="$HOME/.local/bin/mlx_vlm.server"
   [[ -x $server ]] || die "MLX is not installed: uv tool install --python 3.13 'mlx-vlm>=0.8.6'"
@@ -83,7 +101,7 @@ local_model_start() {
      --prefill-step-size 512 --log-level WARNING >"$LOCAL/logs/local-model.log" 2>&1 &
    echo $! > "$RUN/local-model.pid")
   for _ in $(seq 1 120); do
-    local_model_chat && { say "the local model is ready: choose the profile local, local-web or local-tools; ./aurora local stop frees its memory"; return; }
+    local_model_chat && { local_model_profiles; say "the local model is ready: choose the profile local or local-tools; ./aurora local stop frees its memory"; return; }
     pid_alive local-model || { tail -5 "$LOCAL/logs/local-model.log" >&2; die "the local model exited; log above"; }
     sleep 0.5
   done
@@ -91,12 +109,13 @@ local_model_start() {
 }
 
 local_model_stop() {
-  if pid_alive local-model; then
+  if local_model_running; then
     kill "$(cat "$RUN/local-model.pid")"
     for _ in $(seq 1 50); do pid_alive local-model || break; sleep 0.2; done
     say "stopped the local model"
   fi
   rm -f "$RUN/local-model.pid"
+  local_model_profiles
 }
 
 cmd_local() {
@@ -105,7 +124,7 @@ cmd_local() {
     install) local_model_install ;;
     start)   local_model_start ;;
     stop)    local_model_stop ;;
-    status)  if pid_alive local-model; then echo "local model: running (pid $(cat "$RUN/local-model.pid")), $LOCAL_MODEL"; else echo "local model: stopped"; fi ;;
+    status)  if local_model_running; then echo "local model: running (pid $(cat "$RUN/local-model.pid")), $LOCAL_MODEL"; else echo "local model: stopped"; fi ;;
     logs)    tail -n 50 -f "$LOCAL/logs/local-model.log" ;;
     *) die "usage: ./aurora local [install | start | stop | status | logs]" ;;
   esac
