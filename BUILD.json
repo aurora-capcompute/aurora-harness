@@ -1,13 +1,13 @@
 {
   "version": "0.16.0",
   "platform": "darwin-arm64",
-  "built": "2026-12-24T07:39:49Z",
+  "built": "2026-12-24T11:06:12Z",
   "workspace": false,
   "go": "go1.27.4",
   "rust": "1.100.0",
   "sources": {
     "aurora-dist": {
-      "commit": "ae6fa07106a03b2b5541cb516c481a870503a5f9",
+      "commit": "8d2ece8178b384aa1a55fa62c7cceaae8f2f3781",
       "uncommitted_changes": false
     },
     "aurora-brains": {

@@ -166,7 +166,7 @@ skill stricter, add `"require_approval": true` to a syscall in
 | `model` | DeepSeek, one connection: the model the agent runs on (`deepseek-flash`, strict tool calls, at its beta endpoint); the one it consults on a hard step (`deepseek-v4-pro`, `model__ask`, which reads the conversation so far); what you say (a recording, or a dropped audio file) as text (`stt`), a dropped picture described (`describe`), and an answer read aloud (`tts`) |
 | `web` | `GET` and `HEAD` on public pages and APIs. Confidential data requires approval. A secret label blocks the request. |
 | `browser` | a real Firefox in a window: pages, snapshots, clicks, fields and keys; it hands the browser to you to sign in ([The browser](#the-browser)) |
-| `compute` | Offline shell for searching session files, transforming data and publishing results. Requires the local workspace image for execution. |
+| `compute` | Offline shell for searching session files, transforming data and publishing results. |
 | `memory` | a read-only ledger of visible tool calls and versioned notes for findings and follow-ups |
 | `artifacts` | Save a file for the user. Use compute to inspect or transform existing files. |
 | `visualization` | On-demand guidance for diagrams and charts. Grants no tools. |
@@ -213,8 +213,8 @@ Anthropic Messages separates the initial tools, later additions and static
 instructions for caching. A grant change can still invalidate later blocks.
 Each process starts its own context.
 
-The base profile includes **compute**. It uses the same local image as
-**workspace** in a separate container without host projects or network access.
+The base profile includes **compute**. It runs in the same kind
+of machine as **workspace**, a separate one without host projects or network access.
 
 1. Read `/memory/catalog.json` with `memory__read`. Each group in `available`
    lists the missing classifications and the count of entries behind them.
@@ -242,30 +242,9 @@ HTTP 200 body to an artifact after approval. The bundled web skill cannot upload
 Select **workspace** in the loopback UI or ask the agent to load it.
 It runs in a small virtual machine that comes with Aurora, as **compute**
 does: a Linux of its own with Bash, Git, Python 3, ripgrep, jq, yq, fd and
-fzf, no network, and no more of your files than you approve. There is nothing
+fzf, and no more of your files and of the network than you approve. There is nothing
 to install. It starts in under a second and is thrown away after the run. At
 most four are open at once, each using up to 1 GB of memory.
-
-**To use Docker instead**, for both skills, put `AURORA_WORKSPACE_ENGINE=docker`
-in `.env` and restart. For one skill, set **engine** to `docker` in **Admin →
-Skills** (`qemu` is the default). Then run `./aurora init --workspace-only`
-once to prepare the image.
-Setup uses Docker with Buildx and the engine on `/var/run/docker.sock`.
-The first build downloads Alpine from Docker Hub and installs the same tools
-from the Alpine repositories.
-The builder receives only the Dockerfile and uses an empty Docker config.
-The Dockerfile pins the Alpine base by digest. Package versions are resolved
-at build time. Setup records the recipe hash and verified build ID in
-`.local/workspace-image.json`. It never adopts a pre-existing tag. After an
-upgrade or recipe change, run `./aurora init --workspace-only` and restart
-Aurora. Subsequent runs reuse the recorded ID.
-The agent cannot build or pull images. To change the image, choose a trusted
-local Linux image with `/bin/sh` and `sleep` and enter its full `sha256:` image
-ID as the skill's **image**.
-
-Docker is faster with many small files, such as adding hundreds of files to
-Git. The machine keeps commands further from your files: see
-[how the two compare](bin/darwin-arm64/machine/source/README.md).
 
 Ask Aurora to open an absolute project path read-only and run `pwd` and
 `ls -la` there. Review the path and mode before you approve. Commands
@@ -274,10 +253,8 @@ expiry after one hour. Each run needs a fresh mount approval.
 
 Aurora covers existing sockets, named pipes and device files with empty
 read-only files in the workspace. The rest of each project stays available.
-`open` and `status` list these paths and original types in `masked`. If Aurora
-cannot verify a mask, it denies access. This is a live mount. With Docker, keep
-new sockets, pipes and devices out of the tree until the workspace closes. The
-machine shows those as empty files too.
+`open` and `status` list these paths and original types in `masked`. This is a
+live mount: sockets, pipes and devices made later show as empty files too.
 
 Only mount trusted trees free of credentials. Hidden files and
 Git history are readable. Output is journaled and can reach the model.
@@ -285,12 +262,60 @@ Writable access requires an explicit writable mount approval. It can change
 or delete host files, even when the agent rolls back. For a standalone checkout with
 `git_writable: true`, commands can also change the host branch, index, refs
 and history. Use one writer at a time. Linked worktrees and split indexes
-are unsupported for writes. Aurora protects repository config,
+are unsupported for writes. A folder that holds several repositories opens as
+a whole, and those in it that are unsupported stay read-only. Aurora protects repository config,
 hooks and Git info directories and disables hooks for normal Git commands.
-Host Git must be installed for configuration validation. Finish or abort a
+Finish or abort a
 rebase or multi-step operation before closing. Its temporary control directory
 is private to this run. After interruption check host status and refs before
-retrying. Use a separate approved skill for network operations.
+retrying.
+
+**Environments.** The skill lists where commands can run, and Aurora names one
+when it asks to open a workspace. You see its image, the servers it reaches and
+the folders before you approve. Out of the box:
+
+| Environment | Reaches |
+| --- | --- |
+| `offline` | nothing |
+| `packages` | the registries of Alpine, npm, PyPI, Go and crates.io, only to read |
+| `github` | github.com |
+
+In `github` Aurora uses Git as you would: clone, fetch, pull, push.
+
+- A public repository clones with no setup. For a private one, and to push, make
+  a token on GitHub (a fine-grained one, for the repositories you choose, with
+  **Contents: read and write**) and store it: `./aurora secrets set GITHUB_TOKEN`.
+  It stays in the Keychain. Aurora adds it to requests as they leave the
+  machine, so neither commands nor the model see it.
+- Approving `github` is approving all that its commands do there: a push does
+  not ask again, and can be forced. Give the token only the rights you mean to,
+  protect your main branches on GitHub, or set **read_only** in the skill.
+- SSH keys are not used: an SSH address of GitHub goes over https.
+
+**Your own environments.** Under **environments** in **Admin → Skills** you can
+name others: a server with its secret, a built image, or fixed project folders,
+each with where it is mounted and whether it may be changed. For example:
+
+```json
+{"name": "shop", "image": "node:0f271da03db7",
+ "network": [{"host": "registry.npmjs.org", "read_only": true}],
+ "mounts": [{"source": "/Users/me/shop", "target": "/workspace/shop", "writable": true},
+            {"source": "/Users/me/design", "target": "/workspace/design"}]}
+```
+
+Aurora can propose one too, as a skill that you approve. The projects in
+`aurora.local.json` become the mounts of every environment.
+
+**Images.** The image `base` has the tools above. When a task needs others, such
+as Node or Go, Aurora can build an image with them (the **images** skill), from
+a standard container image (Docker Hub, GitHub, Microsoft, Quay), a script, or
+both. You approve it, the build runs in a machine without your files, and the
+result is kept in `.local/data/images` for any later workspace.
+
+Each build is a version of its own, like `node:0f271da03db7`, and earlier ones
+stay until they are removed. When you approve a new one, the skills that name an
+earlier version move to it. A session that is running keeps what it has until
+you press **Bump** in the chat.
 
 ### Optional host integrations
 
@@ -398,8 +423,7 @@ $(uv tool dir)/mlx-vlm/bin/hf download LiquidAI/LFM3-1.7B-MLX-4bit          # th
 While it runs, the composer offers two more profiles: `local` (chat and code,
 no tools) and `local-tools` (web, offline commands,
 your folders, files and a confirmation gate, under one short set of rules, the
-skill `tools-local`; commands and folders need Docker and the image
-`aurora-workspace:1`). `./aurora local stop` frees the
+skill `tools-local`). `./aurora local stop` frees the
 memory and takes the profiles away. Each start writes them again, so save a
 change of yours as a profile of another name.
 

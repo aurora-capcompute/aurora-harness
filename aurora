@@ -254,10 +254,8 @@ start_dist() { # DATA SKILLS LOG PIDFILE [extra flags…]
   mkdir -p "$data" "$(dirname "$log")" "$(dirname "$pidfile")"
   # Only nohup is backgrounded, so $! is the server's own pid.
   (cd "$data" || exit 1
-   AURORA_WORKSPACE_IMAGE_ID="$(python3 -I "$ROOT/dev/workspace_image.py" "$LOCAL" --id)"
-   # The compute and workspace skills run in this machine. AURORA_WORKSPACE_ENGINE=docker
-   # in .env, or "engine": "docker" in a skill, uses Docker instead.
-   export AURORA_WORKSPACE_IMAGE_ID AURORA_MACHINE_DIR="$BIN/machine"
+   # The compute and workspace skills run in this machine.
+   export AURORA_MACHINE_DIR="$BIN/machine"
    nohup "$BIN/aurora-dist" -data "$data" -programs "$PROGRAMS" -skills "$skills_dir" "$@" >>"$log" 2>&1 &
    echo $! > "$pidfile")
   local sock="$data/aurora.sock"
@@ -337,6 +335,12 @@ cmd_up() {
   local opt_in="$skills_dir/opt-in"
   mkdir "$opt_in"
   python3 -I "$ROOT/dev/local_skills.py" "$opt_in"
+  # The local model's skills are copies of this release's: an older copy may
+  # name a driver version that is gone.
+  local copy
+  for copy in "$ROOT"/local-model/*.json; do
+    [[ ! -f "$INSTALLED/$(basename "$copy")" ]] || cp "$copy" "$INSTALLED/"
+  done
   if compgen -G "$INSTALLED/*.json" >/dev/null; then cp "$INSTALLED"/*.json "$opt_in/"; fi
 
   # aurora-dist serves the UI itself (-ui) on $AURORA_UI_ADDR, beside its
@@ -949,13 +953,7 @@ done
 
 case "${1:-up}" in
   up)      shift; cmd_up "$@" ;;
-  init)
-    shift
-    if [[ $# == 1 && $1 == --workspace-only ]]; then
-      exec python3 -I "$ROOT/dev/workspace_image.py" "$LOCAL"
-    fi
-    cmd_init "$@"
-    ;;
+  init)    shift; cmd_init "$@" ;;
   secrets) shift; cmd_secrets "$@" ;;
   down)    cmd_down ;;
   restart) cmd_restart ;;

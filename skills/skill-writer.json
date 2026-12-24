@@ -9,7 +9,8 @@
       "settings": {
         "may_grant": [
           "core.internet",
-          "core.httpTemplate"
+          "core.httpTemplate",
+          "core.workspace"
         ]
       },
       "syscalls": [
