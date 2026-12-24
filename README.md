@@ -258,7 +258,8 @@ most four are open at once, each using up to 1 GB of memory.
 
 **To use Docker instead**, for both skills, put `AURORA_WORKSPACE_ENGINE=docker`
 in `.env` and restart. For one skill, set **engine** to `docker` in **Admin →
-Skills**. Then run `./aurora init --workspace-only` once to prepare the image.
+Skills** (`qemu` is the default). Then run `./aurora init --workspace-only`
+once to prepare the image.
 Setup uses Docker with Buildx and the engine on `/var/run/docker.sock`.
 The first build downloads Alpine from Docker Hub and installs the same tools
 from the Alpine repositories.

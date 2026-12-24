@@ -5,7 +5,7 @@
     {
       "name": "compute",
       "driver": "core.workspace",
-      "version": "1.4",
+      "version": "1.5",
       "settings": {
         "documentation": true
       },
