@@ -5,9 +5,8 @@
     {
       "name": "images",
       "driver": "core.workspace",
-      "version": "2.1",
+      "version": "2.2",
       "settings": {
-        "max_timeout_seconds": 1800,
         "registries": ["docker.io", "ghcr.io", "mcr.microsoft.com", "quay.io"],
         "environments": [
           {

@@ -465,7 +465,7 @@ print(json.dumps(b))' "$input" "$program" "$skills" "$history")"
     status="$(json 'd["status"]' <<<"$snap")"
     if [[ "$status" != "$last" ]]; then
       say "$status"
-      [[ "$status" == waiting_for_task ]] && say "waiting for a timer or an approval: decide in the UI (http://${AURORA_UI_ADDR:-127.0.0.1:8090}) or with ./aurora tasks"
+      [[ "$status" == waiting_for_task ]] && say "waiting for a call, a timer or an approval: decide in the UI (http://${AURORA_UI_ADDR:-127.0.0.1:8090}) or with ./aurora tasks"
       last="$status"
     fi
     case "$status" in
@@ -964,7 +964,6 @@ if s.get("progress"):
 for f in s.get("facts", []):
     print("  %s: %s" % (f["name"], f["value"]))'
 }
-
 
 while [[ $# -gt 0 && $1 == --* ]]; do
   case "$1" in

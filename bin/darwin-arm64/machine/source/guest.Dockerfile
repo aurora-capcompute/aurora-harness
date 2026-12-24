@@ -14,8 +14,10 @@ COPY 9pnet_port.c /port/
 RUN set -eu; echo 'obj-m := 9pnet_port.o' > /port/Kbuild; make -C "/lib/modules/$(ls /lib/modules)/build" M=/port modules; strip -g /port/9pnet_port.ko
 COPY --from=image / /image
 COPY aurora-guest /initrd/init
+# localhost is one address, or a client that tries only the first of two misses
+# a server on the other.
 # No set-user-ID program: nothing in the image runs as somebody else.
-RUN set -eu; find /image -xdev -type f -perm /6000 -exec chmod ug-s {} +; \
+RUN set -eu; echo '127.0.0.1 localhost aurora.local' > /image/etc/hosts; find /image -xdev -type f -perm /6000 -exec chmod ug-s {} +; \
     mksquashfs /image /image.sqfs -comp zstd -Xcompression-level 15 -noappend -quiet -no-progress -all-time 0 -mkfs-time 0; \
     chmod 0755 /initrd/init; mkdir -p /initrd/proc /initrd/sys /initrd/dev; \
     version="$(ls /lib/modules)"; \

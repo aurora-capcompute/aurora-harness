@@ -25,7 +25,7 @@ From the inside out:
 
 1. **A container in the guest.** Commands run as user 1000 with no
    capability, `no_new_privs`, their own process, mount, network, IPC and host
-   name spaces, 256 processes, a read-only image without set-user-ID
+   name spaces, 512 processes, a read-only image without set-user-ID
    programs, and no user namespaces, io_uring, BPF or kernel log.
 2. **The machine.** Its own kernel, with no network card: a
    read-only disk, random numbers, and two serial devices with a port each.
@@ -41,7 +41,7 @@ From the inside out:
    permissions, no network and no view of the app's files. The machine does
    not start without it.
 
-A process beside QEMU ends it when Aurora goes away or its hour is over. The
+A process beside QEMU ends it when Aurora goes away or its day is over. The
 guest has no say in that.
 
 ## The network
@@ -53,6 +53,18 @@ port to aurora-dist, which reads the requests and passes on or refuses each
 nothing and holds no secret, and there is still no network card, so breaking
 out of the guest's container gains it nothing more to talk to. A guest without
 a network that speaks to the server anyway is ended.
+
+There is no DNS. The guest answers every lookup that no such name exists, at
+once: without an answer, a program that asks for the name of its own address,
+as many servers do when they start, waits for seconds.
+
+## Commands
+
+Commands run side by side, each in a session of its own. The guest writes
+their output, keeps the start and the end of it for the result, and all of it
+in `/tmp/calls/<call>.log`, which commands can read and not change (32 MiB
+each; the oldest go past 128 MiB together). To stop one it asks every process
+of the session to end, and kills what is left after five seconds.
 
 ## Images
 
@@ -74,7 +86,7 @@ is made a real directory. Packing uses `base`'s tools, shown to a build at
 ## What to expect
 
 A Mac's machine has 2 processors and 1 GB, a phone's 1 and 768 MB; commands get
-256 processes. New sockets and pipes in a live project show as empty files.
+512 processes. New sockets and pipes in a live project show as empty files.
 
 On a phone the machine's processor is emulated: Android gives apps no
 hypervisor. QEMU's authors promise isolation only with a hypervisor, so there
