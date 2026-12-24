@@ -101,7 +101,9 @@ file in 13 ms.
 Each open, read or lookup of a file is a message to the server. On a Mac
 many small writes, such as adding hundreds of files to Git, are the slow case.
 
-To find out why a machine does not start on a Mac, set `AURORA_MACHINE_LOG` to
+A machine that does not start says what QEMU said. Before macOS 15 the
+hypervisor has no interrupt controller, so there QEMU emulates one, which is
+slower. For more, set `AURORA_MACHINE_LOG` to
 a file: it gets the guest's console.
 
 ## Tests

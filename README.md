@@ -11,7 +11,7 @@ runs them.
 
 ## Quick start
 
-Needs macOS on Apple silicon (other platforms: see [Building](#building)), and
+Needs macOS 14 or later on Apple silicon (other platforms: see [Building](#building)), and
 `curl`, `openssl` and `python3`, which macOS has once the Xcode Command Line
 Tools are installed (`xcode-select --install`).
 
@@ -39,7 +39,7 @@ Then chat with the agent in the UI, or from the terminal:
 | `./aurora up [--no-gateway] [--no-admin]` | start aurora-dist, the [gateway](#other-instances-the-gateway) and the UI in the background, and open the UI. The UI edits the skills from this machine (the admin), never through the gateway, as the phone app does: whoever runs Aurora here is its admin. `--no-gateway` leaves the gateway out and `--no-admin` (or `AURORA_ADMIN=0` in `.env`) the admin; a restart keeps either choice |
 | `./aurora down`, `restart`, `status` | stop, restart as it was (picks up `.env` changes), show what runs |
 | `./aurora logs [dist\|ui\|gateway]` | follow a log |
-| `./aurora ask [-c] [-p PROGRAM] [-s SKILL,…] [-H] "…"` | run once and print the answer: `-c` continues the last session, `-s` names the skills (defaults to the active profile or all non-opt-in skills), `-H` reads no history |
+| `./aurora ask [-c] [-p PROGRAM] [-s SKILL,…] [-H] "…"` | run once and print the answer: `-c` continues the last session, `-s` names the skills besides the model (defaults to the active profile or all non-opt-in skills), `-H` reads no history |
 | `./aurora steer "…"` | tell the last session's running agent something: it reads it before its next step (in the UI, Send becomes Steer while a run works) |
 | `./aurora skills`, `tasks` | list the skills, or the calls waiting for approval |
 | `./aurora archive SESSION…`, `archive --idle 30d`, `unarchive SESSION…` | archive sessions that run nothing (by id or name; `--idle`: every one idle that many days): compressed, out of memory and read-only until unarchived, as they were |
@@ -103,8 +103,7 @@ Use the ignored `aurora.local.json` for machine settings. For example,
 `{"addr":"127.0.0.1:8091","workspace":{"roots":["/absolute/project"]}}`
 limits which folders can be projects and sets the default file search roots
 alongside `docs/`. An empty roots list disables project access. Omit roots to allow any project folder.
-Every project mount requires approval. The optional `tools` object accepts absolute
-executable paths for `fd` and `fzf`. Environment overrides take precedence.
+Every project mount requires approval. Environment overrides take precedence.
 Restart after edits.
 
 `.env` holds a few settings; `.env.example` explains each. A skill names a
@@ -338,16 +337,21 @@ A run that is going keeps what it has until you press **Bump** in the chat.
 
 ### Optional host integrations
 
-Some skills need something on this machine. `./aurora init` sets them up:
-for each it says what it does, checks its system requirements, offers to
-install what is missing with Homebrew (asking for each package), asks its
-options. Your answers, a decline included, are kept in
+Some skills need something of this machine's. `./aurora init` sets them up:
+for each it says what it does and asks its options. Your answers, a decline
+included, are kept in
 `.local/integrations.json`; run `./aurora init` again, or `./aurora init NAME`
 for one, to change them. The first `./aurora up` at a terminal offers it.
 
-| Integration | Installs (Homebrew) | Asks |
+| Integration | Needs | Asks |
 | --- | --- | --- |
-| `fzf` | `fd` and `fzf` | repositories to search by filename |
+| `fzf` | nothing: `fd` and `fzf` come with Aurora | repositories to search by filename |
+| `atlassian` | Atlassian's [TWG CLI](https://developer.atlassian.com/cloud/twg-cli/) (`brew install --cask teamwork-graph-cli`), signed in with `twg login` | whether to add it, where `twg` is installed |
+
+`atlassian` searches and reads Jira and Confluence, and has no command that
+writes. It uses `twg`'s own login and site. Plain reads and queries run
+unasked; the four that spend your organization's Rovo credits (`search`,
+`owners`, `jira-context`, `page-context`) ask each time.
 
 An enabled integration is offered as an opt-in skill, which the skill loader
 adds when a task needs it, and only while its own check passes at start; `up`
@@ -358,12 +362,11 @@ Environment variables still override for scripted setups:
 | --- | --- | --- |
 | `fzf` | `AURORA_FZF_ROOTS` | Trusted local directories for live file search. Defaults to configured Git roots and `docs/`. Set an empty value to disable. |
 | `fzf` | `AURORA_GIT_REPOS` | Default search roots, as colon-separated absolute checkout paths. Use Git inside an approved workspace. |
+| `atlassian` | `AURORA_TWG_PATH` | The `twg` to run, by its absolute path, without `./aurora init`. |
 
-With `fd` and `fzf` installed in `/opt/homebrew/bin`, `/usr/local/bin` or
-`/usr/bin`, type `~query` or `%find_file(query)` in the local admin UI to
+Type `~query` or `%find_file(query)` in the local admin UI to
 search filenames. Use `~:` to pick a root or `~app:src` to search only the
-`app` checkout. Results update during the scan. Live search requires
-`fzf` with Unix socket support for `--listen` (tested with 0.74.3).
+`app` checkout. Results update during the scan.
 Select a result to insert its root-relative path into the draft
 without reading the file. For an approved preview, use `%read_file(src/main.go)`
 or specify the checkout with `%read_file(app:src/main.go)`. File search

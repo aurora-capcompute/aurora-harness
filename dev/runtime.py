@@ -19,19 +19,12 @@ def settings(root):
         raise ValueError("default profile required")
     path = root / "aurora.local.json"
     local = json.loads(path.read_text(), object_pairs_hook=unique) if path.exists() or path.is_symlink() else {}
-    if not isinstance(local, dict) or local.keys() - {"addr", "tools", "workspace"}:
-        raise ValueError("only addr, tools and workspace are local settings")
-    tools = local.get("tools", {})
-    if not isinstance(tools, dict) or tools.keys() - {"fd", "fzf"}:
-        raise ValueError("unknown local tool")
+    if not isinstance(local, dict) or local.keys() - {"addr", "workspace"}:
+        raise ValueError("only addr and workspace are local settings")
     workspace = local.get("workspace", {})
     if not isinstance(workspace, dict) or workspace.keys() - {"roots"}:
         raise ValueError("unknown workspace setting")
     values = {"AURORA_UI_ADDR": local.get("addr", base["addr"])}
-    for name, value in tools.items():
-        if not isinstance(value, str) or not os.path.isabs(value) or not os.access(value, os.X_OK) or not os.path.isfile(value):
-            raise ValueError(f"{name} must be an absolute executable path")
-        values[f"AURORA_{name.upper()}_PATH"] = value
     if "roots" in workspace:
         roots = workspace["roots"]
         if not isinstance(roots, list) or not all(isinstance(p, str) and os.path.isabs(p) and os.pathsep not in p for p in roots):

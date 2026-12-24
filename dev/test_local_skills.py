@@ -1,6 +1,7 @@
 """Check local integration bindings with disposable data."""
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -42,15 +43,14 @@ class HostSkillsTest(unittest.TestCase):
 
     def test_file_finder_binding(self):
         import fzf_skill
-        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True), \
-                patch.object(fzf_skill, "tool", side_effect=lambda name: "/usr/bin/" + name):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True):
             root = str(Path(directory).resolve())
             self.assertIsNone(fzf_skill.bind([]))
             os.environ["AURORA_FZF_ROOTS"] = root
             skill = fzf_skill.bind([])
             driver = skill["drivers"][0]
             self.assertEqual(driver["driver"], "core.fzf")
-            self.assertEqual(driver["settings"], {"fd": "/usr/bin/fd", "fzf": "/usr/bin/fzf", "roots": [root]})
+            self.assertEqual(driver["settings"], {"roots": [root]})
             find, read = driver["syscalls"]
             self.assertFalse(find["require_approval"])
             self.assertTrue(read["require_approval"])
@@ -60,6 +60,21 @@ class HostSkillsTest(unittest.TestCase):
                 os.environ["AURORA_FZF_ROOTS"] = value
                 with self.assertRaises(ValueError):
                     fzf_skill.bind([root])
+
+    def test_atlassian_is_read_only_and_bound_to_the_twg_found(self):
+        with patch.dict(os.environ, {"HOME": "/home/me"}, clear=True):
+            self.assertEqual(offered({"atlassian": {"enabled": False, "path": "/usr/bin/true"}}), {})
+            self.assertIn("atlassian", refused({"atlassian": {"enabled": True, "path": "/nowhere/twg"}}))
+            ops = offered({"atlassian": {"enabled": True, "path": "/usr/bin/true"}})["atlassian"]["drivers"][0]["syscalls"]
+        reads = {("jira", "workitem", "get"), ("jira", "workitem", "query"), ("confluence", "search", "query"),
+                 ("confluence", "content", "get"), ("rovo", "search"), ("responsibility", "get"), ("context", "get")}
+        for op in ops:
+            self.assertEqual((op["path"], op["env"]["HOME"]), ("/usr/bin/true", "/home/me"))
+            self.assertTrue(any(tuple(op["args"][:len(read)]) == read for read in reads), op["name"])
+            # No value a model gives may read as a flag.
+            for param in op["params"].values():
+                if isinstance(param, str):
+                    self.assertIsNone(re.fullmatch(param.replace(r"\p{L}\p{N}", r"\w"), "--output-file=/tmp/x"), op["name"])
 
     def test_no_implicit_access(self):
         # Nothing set: no environment, and none of this machine's answers to

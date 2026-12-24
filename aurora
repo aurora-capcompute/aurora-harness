@@ -7,9 +7,9 @@
 #                                  start aurora-dist, the gateway to other Aurora instances
 #                                  and the UI, and open the UI; --no-gateway leaves
 #                                  the gateway out, --no-admin the UI's skill editing
-#   ./aurora init [NAME…]          set up the skills that need something on this machine (file search):
-#                                  checks it, offers to install what is missing with Homebrew,
-#                                  asks its options; run again to change an answer
+#   ./aurora init [NAME…]          set up the skills that need something on this machine (file search, Atlassian):
+#                                  asks their options, and adds Jira and Confluence where
+#                                  Atlassian's twg is installed; run again to change an answer
 #   ./aurora secrets [list | set NAME | rm NAME | import]
 #                                  the keys, in the macOS Keychain (service aurora): by name
 #                                  only; set reads a value hidden; import moves .env's
@@ -24,7 +24,7 @@
 #   ./aurora logs [dist|gateway]   follow a log (default dist; it serves the UI too)
 #   ./aurora ask [-c] [-p PROGRAM] [-s SKILL,…] [-H] "…"
 #                                  run once: -c continues the last session, -s names the
-#                                  skills (default selection if omitted), -H reads no history
+#                                  skills besides the model (default selection if omitted), -H reads no history
 #   ./aurora steer "…"             tell the last session's running agent, which reads it
 #                                  before its next step
 #   ./aurora skills                list the installed skills at their latest versions
@@ -255,6 +255,8 @@ start_dist() { # DATA SKILLS LOG PIDFILE [extra flags…]
   (cd "$data" || exit 1
    # The compute and workspace skills run in this machine.
    export AURORA_MACHINE_DIR="$BIN/machine"
+   # The file search's fd and fzf.
+   export AURORA_TOOLS_DIR="$BIN/tools"
    # The local model's engine, and what was trained for Aurora's tools.
    export AURORA_LOCAL_MODEL_DIR="$BIN/local-model" AURORA_LOCAL_MODEL_ADAPTER="$ROOT/local-model/tools-lora.gguf"
    nohup "$BIN/aurora-dist" -data "$data" -programs "$PROGRAMS" -skills "$skills_dir" "$@" >>"$log" 2>&1 &
@@ -326,7 +328,7 @@ cmd_up() {
   export AURORA_AUDIT_KEY_FILE="$LOCAL/audit.key"
   # The first start at a terminal offers to set up the optional integrations.
   if [[ ! -f "$LOCAL/integrations.json" && -t 0 && "${AURORA_NO_INIT:-}" != 1 ]]; then
-    read -r -p "Set up the optional integrations now (file search)? [y/N] " answer
+    read -r -p "Set up the optional integrations now (file search, Atlassian)? [y/N] " answer
     if [[ $answer =~ ^[Yy] ]]; then cmd_init; else echo '{}' > "$LOCAL/integrations.json"; say "./aurora init sets them up later"; fi
   fi
   local skills_dir; skills_dir="$(skills)"
@@ -359,8 +361,7 @@ cmd_up() {
 }
 
 # cmd_init sets up the integrations that need something on this machine
-# (dev/init.py): their system requirements, installed with Homebrew on a yes,
-# and their options, recorded in .local/integrations.json.
+# (dev/init.py), and records their options in .local/integrations.json.
 cmd_init() {
   command -v python3 >/dev/null || die "init needs python3 (xcode-select --install)"
   mkdir -p "$LOCAL"
@@ -451,6 +452,15 @@ cmd_ask() {
   fi
   mkdir -p "$RUN"; echo "$session" > "$RUN/last_session"
   local body proc status last=""
+  # The agent runs on the instance `model`: without a skill that makes it, add
+  # the one that does.
+  if [[ -z $program && -n $skills && $skills != "-" ]]; then
+    skills="$(api GET /v1/skills | python3 -c '
+import json, sys
+named = [s for s in sys.argv[1].split(",") if s]
+models = {k["name"] for k in json.load(sys.stdin) if any(g["name"] == "model" for g in k.get("grants") or [])}
+print(",".join(named if any(s.split("@")[0] in models for s in named) else ["model"] + named))' "$skills")" || exit 1
+  fi
   body="$(python3 -c '
 import json, sys
 text, program, skills, history = sys.argv[1:]
@@ -628,7 +638,7 @@ EOF
   # Compile the integrations with disposable bindings. Do not invoke them.
   mkdir -p "$dir/docs" "$dir/repo/.git" "$dir/opt-in"
   local fixture_repo="$dir/repo"
-  HOME="$dir" AURORA_GIT_REPOS="$fixture_repo" AURORA_FZF_ROOTS="$fixture_repo" python3 -I "$ROOT/dev/local_skills.py" "$dir/opt-in"
+  HOME="$dir" AURORA_GIT_REPOS="$fixture_repo" AURORA_FZF_ROOTS="$fixture_repo" AURORA_TWG_PATH=/usr/bin/true python3 -I "$ROOT/dev/local_skills.py" "$dir/opt-in"
   [[ -s "$dir/opt-in/workspace.json" ]] || die "Missing workspace binding"
   cp "$ROOT"/local-model/*.json "$dir/opt-in/"
   python3 -I - "$ROOT/aurora.json" "$dir/aurora.json" <<'PYTHON'
@@ -645,7 +655,7 @@ import json, sys
 if {"workspace", "compute"}.intersection(s["name"] for s in json.load(sys.stdin)):
     sys.exit("local UI skills exposed on socket")'
   curl -q --noproxy '*' -fsS "http://127.0.0.1:$ui_port/v1/skills" | python3 -c '
-import json, os, sys
+import json, sys
 skills = json.load(sys.stdin)
 for skill in skills:
     error = skill.get("error") or skill.get("invalid")
@@ -653,12 +663,10 @@ for skill in skills:
         sys.exit(skill["name"] + ": " + error)
 if not any(s["name"] == "compute" and not s.get("opt_in") for s in skills):
     sys.exit("missing base compute grant")
-expected = {"workspace", "model-local", "tools-local"}
-if os.path.isfile(sys.argv[1]):
-    expected.add("fzf")
+expected = {"workspace", "model-local", "tools-local", "fzf", "atlassian"}
 actual = {s["name"] for s in skills if s.get("opt_in")}
 if actual != expected:
-    sys.exit(f"unexpected opt-in skills {sorted(actual)}, expected {sorted(expected)}")' "$dir/opt-in/fzf.json"
+    sys.exit(f"unexpected opt-in skills {sorted(actual)}, expected {sorted(expected)}")'
 
   local session proc snap status
   session="$(api POST /v1/sessions '{}' | json 'd["session"]["id"]')"
@@ -759,12 +767,17 @@ cmd_rebuild() (
     cp "$src/aurora-dist/machine/SOURCES.md" "$stage/bin/machine/"
     # The GPL parts' own source and build travel with them.
     mkdir "$stage/bin/machine/source"
-    cp "$src"/aurora-dist/machine/{README.md,build.sh,aurora.mak,9pnet_port.c,guest.Dockerfile,qemu-android.Dockerfile} "$stage/bin/machine/source/"
+    cp "$src"/aurora-dist/machine/{README.md,build.sh,aurora.mak,9pnet_port.c,pipe2.c,guest.Dockerfile,qemu-android.Dockerfile} "$stage/bin/machine/source/"
   fi
 
   if [[ ! -f "$BIN/local-model/RELEASE" || "$(cat "$BIN/local-model/RELEASE")" != "$(sed -n 's/^RELEASE=//p' "$src/aurora-dist/localmodel/fetch.sh")" ]]; then
     say "fetching the local model's engine (llama.cpp)"
     "$src/aurora-dist/localmodel/fetch.sh" mac "$stage/bin/local-model"
+  fi
+
+  if [[ ! -f "$BIN/tools/RELEASE" || "$(cat "$BIN/tools/RELEASE")" != "$(sed -n 's/^RELEASE="\(.*\)"$/\1/p' "$src/aurora-dist/drivers/fzf/fetch.sh")" ]]; then
+    say "fetching the file search's fd and fzf"
+    "$src/aurora-dist/drivers/fzf/fetch.sh" "$stage/bin/tools"
   fi
 
   local pins
@@ -783,7 +796,7 @@ open(out, "a").write("\n")
 PY
   # A failed fetch or compilation leaves the installed release intact.
   mkdir -p "$PROGRAMS" "$BIN"
-  for repo in machine local-model; do
+  for repo in machine local-model tools; do
     if [[ -d "$stage/bin/$repo" ]]; then rm -rf "${BIN:?}/$repo"; fi
   done
   mv -f "$stage/bin/"* "$BIN/"

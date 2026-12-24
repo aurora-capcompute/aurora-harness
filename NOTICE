@@ -17,6 +17,10 @@ programs. bin/*/machine/SOURCES.md says where their sources are.
 The local model's engine (bin/*/local-model/) is llama.cpp, under the MIT
 License (LICENSE beside it), from the project's own release.
 
+The file search's programs (bin/*/tools/) are fd and fzf, both under the MIT
+License (LICENSE-fd and LICENSE-fzf beside them), from the projects' own
+releases.
+
 local-model/tools-lora.gguf is not part of the above either. It is an adapter
 that the Aurora project trained on LiquidAI's LFM3-1.7B for Aurora's tools: a
 modified work of that model, under the LFM Open License v1.0

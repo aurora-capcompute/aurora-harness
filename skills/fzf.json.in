@@ -4,8 +4,8 @@
   "drivers": [{
     "name": "files",
     "driver": "core.fzf",
-    "version": "1.0",
-    "settings": {"roots": [], "fd": "{fd}", "fzf": "{fzf}"},
+    "version": "1.1",
+    "settings": {"roots": []},
     "commands": [
       {
         "name": "find_file", "title": "Find a local file", "syscall": "find",

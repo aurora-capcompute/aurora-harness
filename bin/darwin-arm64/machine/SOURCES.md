@@ -9,6 +9,7 @@ their own licenses:
 | `vmlinuz`, and the modules in `initrd.gz` | Alpine Linux 3.22's `linux-virt`, unmodified; the kit's `versions` file has the exact version | GPL-2.0 | <https://gitlab.alpinelinux.org/alpine/aports>, `main/linux-lts`, branch `3.22-stable` |
 | `image.sqfs` | Alpine Linux 3.22 packages, unmodified; listed with versions in `versions` | each package's own | the same repository |
 | `9pnet_port.ko` in `initrd.gz` | Aurora's own module, built against that kernel | GPL-2.0 | `9pnet_port.c`, beside `build.sh` |
+| `pipe2` in a Mac's `qemu-system-aarch64` | Aurora's own function, for a macOS before 27 | Apache-2.0 | `pipe2.c`, beside `build.sh` |
 | `init` in `initrd.gz` | Aurora's own program, `cmd/aurora-guest` in aurora-dist | Apache-2.0 | aurora-dist |
 
 `build.sh`, `aurora.mak` and the Dockerfiles are the complete build of the GPL

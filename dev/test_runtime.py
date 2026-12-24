@@ -15,7 +15,7 @@ class SettingsTest(unittest.TestCase):
             root = Path(tmp).resolve()
             (root / "aurora.json").write_text((runtime.ROOT / "aurora.json").read_text())
             path = root / "aurora.local.json"
-            for invalid in ('{"skills":{}}', '{"workspace":{"roots":["/"]}}', '{"tools":{},"tools":{}}'):
+            for invalid in ('{"skills":{}}', '{"workspace":{"roots":["/"]}}', '{"workspace":{},"workspace":{}}'):
                 path.write_text(invalid)
                 with self.assertRaises(ValueError):
                     runtime.settings(root)

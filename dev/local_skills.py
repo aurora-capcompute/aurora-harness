@@ -1,7 +1,7 @@
 """Render the host integrations set up and working here into the launcher's opt-in
 directory. ./aurora init records which are enabled, with their options, in
-.local/integrations.json; environment variables (AURORA_GIT_REPOS, AURORA_FZF_ROOTS)
-override it. One that cannot work is left out with the reason; a declined one is left
+.local/integrations.json; environment variables (AURORA_GIT_REPOS, AURORA_FZF_ROOTS,
+AURORA_TWG_PATH) override it. One that cannot work is left out with the reason; a declined one is left
 out silently."""
 import json
 import os
@@ -48,6 +48,22 @@ def finder_defaults(state):
     return roots
 
 
+def atlassian_skill(state):
+    """The atlassian skill, running the twg that ./aurora init found or
+    AURORA_TWG_PATH names, with its own login; None when not set up."""
+    choice = state.get("atlassian", {})
+    path = os.environ.get("AURORA_TWG_PATH") or (choice.get("path") if choice.get("enabled") else None)
+    if not path:
+        return None
+    if not os.path.isabs(path) or not os.path.isfile(path) or not os.access(path, os.X_OK):
+        raise Unavailable(f"twg is not at {path}: run ./aurora init atlassian")
+    skill = json.loads((ROOT / "skills/atlassian.json.in").read_text())
+    for op in skill["drivers"][0]["syscalls"]:
+        op.update(path=os.path.normpath(path), dir="/", env={
+            "HOME": str(Path.home()), "PATH": "/usr/bin:/bin", "TWG_AGENT_DEFAULTS": "1"})
+    return skill
+
+
 def configured(state=None):
     """Yield (name, skill) for each integration set up and working here, and
     (name, Unavailable) for one set up that cannot work."""
@@ -60,6 +76,12 @@ def configured(state=None):
                 yield "fzf", finder
     except ValueError as why:
         yield "fzf", Unavailable(str(why))
+    try:
+        skill = atlassian_skill(state)
+        if skill:
+            yield "atlassian", skill
+    except Unavailable as why:
+        yield "atlassian", why
 
 
 def workspace_skill():

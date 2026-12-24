@@ -1,11 +1,10 @@
 """./aurora init: set up the skills that need something on this machine.
 
-Each integration says what it does, what it needs (its system requirements),
-and what it asks (its options). init checks the machine, offers to install
-what is missing with Homebrew, asks the options, and records
-the answer in .local/integrations.json: enabled with its options, or declined.
-The launcher offers a skill only for an enabled integration whose own check
-passes at start (dev/local_skills.py). Run init again to change an answer.
+Each integration says what it does and asks its options. One that needs a
+program of its own (Atlassian's twg) is set up only where that is installed.
+The answer is recorded in .local/integrations.json: enabled with its options,
+or declined. The launcher offers a skill only for an enabled integration that
+can work at start (dev/local_skills.py). Run init again to change an answer.
 
 Usage: init.py STATE_FILE [NAME...]   (no NAME: every integration)
 """
@@ -17,8 +16,8 @@ import subprocess
 import sys
 
 STATE = Path(sys.argv[1])
-EXTRA_PATH = ["/opt/homebrew/bin", "/usr/local/bin", str(Path.home() / ".local/bin"),
-              str(Path.home() / "go/bin"), str(Path.home() / ".cargo/bin"), "/opt/homebrew/opt/rustup/bin"]
+# Where installers put programs, besides the terminal's PATH.
+EXTRA_PATH = ["/opt/homebrew/bin", "/usr/local/bin", str(Path.home() / ".local/bin")]
 
 
 def which(tool):
@@ -47,51 +46,9 @@ def ask_text(question, default=""):
     return answer or default
 
 
-class Need:
-    """A system requirement: a tool found on PATH, installed with Homebrew."""
-
-    def __init__(self, tool, about, brew, check=None):
-        self.tool, self.about, self.brew = tool, about, brew
-        self.check = check or [tool, "--version"]
-
-    def present(self):
-        path = which(self.tool)
-        if not path:
-            return False
-        try:
-            return subprocess.run([path, *self.check[1:]], capture_output=True, timeout=20).returncode == 0
-        except (OSError, subprocess.TimeoutExpired):
-            return False
-
-    def ensure(self):
-        """True when the tool is here, installing it with the person's yes."""
-        if self.present():
-            say(f"  ✓ {self.tool} ({self.about})")
-            return True
-        say(f"  ✗ {self.tool} ({self.about}) is not installed")
-        brew = which("brew")
-        if not brew:
-            say("    Homebrew is not installed: see https://brew.sh, then run ./aurora init again")
-            return False
-        command = [brew, "install", *self.brew.split()]
-        if not ask(f"    Install it now ({' '.join(['brew', 'install', *self.brew.split()])})?"):
-            return False
-        if subprocess.run(command).returncode != 0 or not self.present():
-            say(f"    {self.tool} did not install; see the output above")
-            return False
-        say(f"  ✓ {self.tool} installed")
-        return True
-
-
-def ensure_all(needs):
-    return all([need.ensure() for need in needs])
-
-
 # ---- the integrations ---------------------------------------------------------
 
 def finder(previous):
-    if not ensure_all([Need("fd", "lists the files", "fd"), Need("fzf", "matches them", "fzf")]):
-        return None
     answer = ask_text("  Extra repositories for filename search (docs included, absolute paths, comma-separated)",
                       ",".join(previous.get("repos", [])))
     repos = []
@@ -104,9 +61,29 @@ def finder(previous):
     return {"repos": repos}
 
 
+def atlassian(_):
+    """Jira and Confluence, as the login and site that twg itself has."""
+    twg = which("twg")
+
+    def signed_in():
+        try:
+            return subprocess.run([twg, "doctor", "--basic"], capture_output=True, timeout=60).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+
+    if signed_in():
+        say("  ✓ twg is signed in")
+    else:
+        say("  ✗ twg doctor --basic fails: sign in with twg login, or the skill's calls will too")
+    return {"path": os.path.abspath(twg)}
+
+
 INTEGRATIONS = {
     "fzf": ("File search", "search filenames in chosen checkouts and request approval for previews", finder),
+    "atlassian": ("Jira and Confluence", "search and read them, never write, through Atlassian's twg", atlassian),
 }
+# What an integration needs installed, and how: one without it is left alone.
+NEEDS = {"atlassian": ("twg", "brew install --cask teamwork-graph-cli, then twg login")}
 
 
 def main():
@@ -120,7 +97,12 @@ def main():
         previous = state.get(name, {})
         now = "enabled" if previous.get("enabled") else "declined" if name in state else "not set up"
         say(f"\n{title} ({name}): {about}. Now: {now}.")
-        wanted = ask(f"Set up {title}?", default=bool(previous.get("enabled")))
+        tool, install = NEEDS.get(name, (None, None))
+        if tool and not which(tool):
+            say(f"  {tool} is not installed. To use this: {install}, then ./aurora init {name}")
+            continue
+        # Someone who installed the tool most likely wants its skill.
+        wanted = ask(f"Set up {title}?", default=previous.get("enabled", bool(tool)))
         settings = setup(previous) if wanted else None
         if settings is None:
             state[name] = {**previous, "enabled": False}
