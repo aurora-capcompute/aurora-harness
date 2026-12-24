@@ -22,10 +22,9 @@ class SettingsTest(unittest.TestCase):
             path.write_text(json.dumps({"workspace":{"roots":[str(root)]}}))
             with patch.dict(os.environ, runtime.settings(root), clear=True):
                 self.assertEqual(local_skills.finder_defaults({})[0], str(root))
+                # The session's projects are the mounts: the skill names no folder.
                 for environment in local_skills.workspace_skill()["drivers"][0]["settings"]["environments"]:
-                    self.assertEqual(environment["mounts"], [{"source": str(root), "writable": True}])
-                targets = [m["target"] for m in local_skills.project_mounts(["/a/app", "/b/App", "/c/.x y"])]
-                self.assertEqual(targets, ["/workspace/app", "/workspace/App-2", "/workspace/x-y"])
+                    self.assertEqual(environment["mounts"], {"session": "projects"})
             path.write_text('{"workspace":{"roots":[]}}')
             with patch.dict(os.environ, runtime.settings(root), clear=True):
                 self.assertIsNone(local_skills.workspace_skill())

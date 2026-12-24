@@ -1,20 +1,15 @@
 {
-  "description": "A small model on this Mac (LFM3-1.7B, over MLX) in place of DeepSeek: chat, small coding jobs, simple lookups. Private and free; needs ./aurora local start.",
+  "description": "The small model on this device (LFM3-1.7B) in place of DeepSeek: chat, small coding jobs, simple lookups. Private and free. Admin → Services downloads, starts and stops it.",
   "instructions": "",
   "drivers": [
     {
       "name": "model",
       "driver": "core.openaiApi",
-      "version": "1.8",
+      "version": "1.9",
       "rerun_unfinished": true,
       "settings": {
-        "base_url": "http://127.0.0.1:8081/v1",
-        "allow_insecure_http": true,
-        "provider": "openai-compatible",
-        "api_key": {
-          "secret": "LOCAL_MODEL_KEY"
-        },
-        "default_model": "LiquidAI/LFM3-1.7B-MLX-4bit",
+        "provider": "local",
+        "default_model": "LFM3-1.7B",
         "small_model": true,
         "supports_thinking": true,
         "thinking_enabled": false,

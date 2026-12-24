@@ -47,7 +47,7 @@ Then chat with the agent in the UI, or from the terminal:
 | `./aurora check` | a self-test with a fake model: needs no key, touches no data |
 | `./aurora rebuild [--src DIR] [--workspace]` | build the binaries from source, see [Building](#building) |
 | `./aurora reset` | stop, and delete every local session |
-| `./aurora local [install\|start\|stop\|status\|logs]` | a small model on this Mac: see [A model on this Mac](#a-model-on-this-mac) |
+| `./aurora local [status\|download\|start\|stop\|unload\|log]` | the small model on this Mac: see [A model on this Mac](#a-model-on-this-mac) |
 
 `--env FILE` before the command (or `AURORA_ENV_FILE`) uses another settings
 file: `./aurora --env ~/aurora.env up`.
@@ -106,8 +106,8 @@ apply. The runtime always protects `secret`.
 
 Use the ignored `aurora.local.json` for machine settings. For example,
 `{"addr":"127.0.0.1:8091","workspace":{"roots":["/absolute/project"]}}`
-limits project mounts and sets the default file search roots alongside
-`docs/`. An empty roots list disables project access. Omit roots to allow an operator to approve an arbitrary project directory.
+limits which folders can be projects and sets the default file search roots
+alongside `docs/`. An empty roots list disables project access. Omit roots to allow any project folder.
 Every project mount requires approval. The optional `tools` object accepts absolute
 executable paths for `fd` and `fzf`. Environment overrides take precedence.
 Restart after edits.
@@ -246,8 +246,31 @@ fzf, and no more of your files and of the network than you approve. There is not
 to install. It starts in under a second and is thrown away after the run. At
 most four are open at once, each using up to 1 GB of memory.
 
-Ask Aurora to open an absolute project path read-only and run `pwd` and
-`ls -la` there. Review the path and mode before you approve. Commands
+**Session settings**, below the message box, hold what you choose for one
+session: its projects, its images, its model and how much it thinks. A
+workspace has them too, on its page, and every session in it inherits them
+unless it says otherwise. Skills are templates that get these values when a run
+starts. Change one while Aurora works, and **Bump** appears, saying what would
+change: press it to go on with the new values, or leave it, and they hold from
+the next message. In **Admin → Skills** you edit the template, and **Preview
+for session** shows what it becomes.
+
+**Projects** are the folders a session works on. In Session settings, add a
+folder by its path, and set it to **Read** or **Read and write**. You can
+attach several: Aurora opens them together, each at `/workspace/<name>`. A
+session can turn off one it inherits, or change its access.
+
+- Attaching opens nothing. Aurora asks each time it opens them, and shows the
+  folders and the servers it could reach.
+- Detach one, or take back **Read and write**, and an open workspace that has
+  it closes before its next command, with no Bump.
+- A folder of several repositories can be one project. Files that look like
+  keys are pointed out in the list, not hidden from commands.
+- Projects belong to this computer. An exported session does not carry them,
+  and nobody else, such as a peer or Slack, can attach one.
+
+These are all that Aurora can open. To clone a repository or start something
+new, add an empty folder for it first. Commands
 run in `/workspace` with loopback only and share `/tmp` until close or
 expiry after one hour. Each run needs a fresh mount approval.
 
@@ -293,18 +316,21 @@ In `github` Aurora uses Git as you would: clone, fetch, pull, push.
 - SSH keys are not used: an SSH address of GitHub goes over https.
 
 **Your own environments.** Under **environments** in **Admin → Skills** you can
-name others: a server with its secret, a built image, or fixed project folders,
-each with where it is mounted and whether it may be changed. For example:
+name others: a server with its secret, its images, and its folders. **Chosen for
+each session** takes images or folders from Session settings; without it they
+are the same everywhere. For example:
 
 ```json
-{"name": "shop", "image": "node:0f271da03db7",
+{"name": "shop", "images": ["node:0f271da03db7"],
  "network": [{"host": "registry.npmjs.org", "read_only": true}],
  "mounts": [{"source": "/Users/me/shop", "target": "/workspace/shop", "writable": true},
             {"source": "/Users/me/design", "target": "/workspace/design"}]}
 ```
 
-Aurora can propose one too, as a skill that you approve. The projects in
-`aurora.local.json` become the mounts of every environment.
+Aurora can propose one too, as a skill that you approve. An environment with
+folders of its own opens those and not the session's projects, which are
+`"mounts": {"session": "projects"}`. One without `mounts` opens no folder, and
+with `"mounts": "*"` Aurora can ask for any.
 
 **Images.** The image `base` has the tools above. When a task needs others, such
 as Node or Go, Aurora can build an image with them (the **images** skill), from
@@ -313,9 +339,10 @@ both. You approve it, the build runs in a machine without your files, and the
 result is kept in `.local/data/images` for any later workspace.
 
 Each build is a version of its own, like `node:0f271da03db7`, and earlier ones
-stay until they are removed. When you approve a new one, the skills that name an
-earlier version move to it. A session that is running keeps what it has until
-you press **Bump** in the chat.
+stay until they are removed. The session it was built in can use it at once.
+For others, choose it under **Images** in Session settings, or on a workspace's
+page. When you approve a new version, whatever names an earlier one moves to it.
+A run that is going keeps what it has until you press **Bump** in the chat.
 
 ### Optional host integrations
 
@@ -407,41 +434,35 @@ ones stay as they were.
 
 ## A model on this Mac
 
-On a Mac with Apple silicon, a session can run on a small model of your own
-instead of DeepSeek: LFM3-1.7B, served by MLX. It is private and works
-offline, good for chat, small functions and scripts, and simple questions;
-it is no match for DeepSeek on long tasks, and it states wrong things with
-confidence.
+A session can run on a small model on this Mac instead of DeepSeek: LFM3-1.7B,
+which Aurora runs itself with llama.cpp, as the phone app does. It is private
+and works offline, good for chat, small functions and scripts, and simple
+questions; it is no match for DeepSeek on long tasks, and it states wrong
+things with confidence.
 
-```sh
-uv tool install --python 3.13 'mlx-vlm>=0.8.6'                              # Apple's engine
-$(uv tool dir)/mlx-vlm/bin/hf download LiquidAI/LFM3-1.7B-MLX-4bit          # the model, 1 GB
-./aurora local install && ./aurora restart                                  # its skills
-./aurora local start                                                        # 1 to 2 GB of memory while it runs
-```
+Open **Admin → Services** and download the model once (1.05 GB). Then choose a
+profile in the composer: `local` (chat and code, no tools) or `local-tools`
+(web, offline commands, your folders, files and a confirmation gate, under one
+short set of rules, the skill `tools-local`).
 
-While it runs, the composer offers two more profiles: `local` (chat and code,
-no tools) and `local-tools` (web, offline commands,
-your folders, files and a confirmation gate, under one short set of rules, the
-skill `tools-local`). `./aurora local stop` frees the
-memory and takes the profiles away. Each start writes them again, so save a
-change of yours as a profile of another name.
+The first question loads the model, in a few seconds, and it leaves memory (1
+to 2 GB) after ten idle minutes. The same page loads or unloads it now, stops
+it, changes the idle time, shows its log, and deletes the model.
+`./aurora local [status | download | start | stop | unload | log]` does it from
+a terminal. While the model is stopped or missing, the two profiles cannot be
+chosen.
 
-The model picks the wrong tool now and then. An adapter (LoRA) trained on the
-rules of `tools-local` helps: `./aurora local start` loads one from
-`.local/local-model/tools-adapter/` (`adapters.safetensors` and
-`adapter_config.json`, as `mlx_vlm.train` writes them) when it is there, for
-every local profile. None ships with the harness. It is trained on that exact
-prompt, so train it again after changing the skill. Move the folder away and
-restart the model to go without it.
-
-The server listens on 127.0.0.1:8081 behind a key in the Keychain
-(`LOCAL_MODEL_KEY`), and fetches nothing. Once installed, Aurora trusts
-that address as a model (`trusted_models`), so chat goes to it without
-asking. The skill is `model-local`
-(`local-model/`): its `small_model` gives the agent short rules, the granted
-tools alone and at most 12 turns. The model has its own license, free below
-10 million US dollars of yearly revenue.
+The engine is in `bin/darwin-arm64/local-model/`. It runs as a process of its
+own, in a sandbox: no network but its port on 127.0.0.1, behind a key that is
+new each time, no other program, and none of your files. The download is checked
+against a digest in Aurora. `local-model/tools-lora.gguf` is an adapter (LoRA)
+trained on the rules of `tools-local`: with it the model chose the right tool in
+79 of 80 test cases, without it in 56. It is trained on that exact prompt, so
+train it again after changing the skill, or switch it off in Services. The skill
+is `model-local` (`local-model/`): its `context_tokens` is the context the model
+is loaded with, and its `small_model` gives the agent short rules, the granted
+tools alone and at most 12 turns. The model has its own license, free below 10
+million US dollars of yearly revenue; llama.cpp has the MIT license.
 
 ## The browser
 

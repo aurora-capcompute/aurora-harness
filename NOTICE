@@ -13,3 +13,12 @@ The workspace machine (bin/*/machine/) is not part of the above. It holds QEMU
 and the Linux kernel, under the GNU General Public License version 2, and
 Alpine Linux packages under their own licenses. Aurora runs them as separate
 programs. bin/*/machine/SOURCES.md says where their sources are.
+
+The local model's engine (bin/*/local-model/) is llama.cpp, under the MIT
+License (LICENSE beside it), from the project's own release.
+
+local-model/tools-lora.gguf is not part of the above either. It is an adapter
+that the Aurora project trained on LiquidAI's LFM3-1.7B for Aurora's tools: a
+modified work of that model, under the LFM Open License v1.0
+(local-model/LICENSE-LFM), which limits commercial use. The model itself is
+not in this repository.

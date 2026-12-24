@@ -14,10 +14,9 @@
 #                                  the keys, in the macOS Keychain (service aurora): by name
 #                                  only; set reads a value hidden; import moves .env's
 #                                  AURORA_SECRET_* there. Changes need no restart
-#   ./aurora local [install | start | stop | status | logs]
-#                                  a small model on this Mac in place of DeepSeek
-#                                  (local-model/): the profiles local and local-tools,
-#                                  there while it runs
+#   ./aurora local [status | download | start | stop | unload | log]
+#                                  the small model on this Mac (local-model/), as in Admin →
+#                                  Services: the profiles local and local-tools run on it
 #   ./aurora down                  stop them
 #   ./aurora restart               down, then up as it was (picks up .env changes; skill
 #                                  edits need none)
@@ -72,7 +71,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LOCAL="$ROOT/.local"
 RUN="$LOCAL/run"
 DATA="$LOCAL/data"
-# Skills this machine installed (./aurora dev install, ./aurora local install): offered
+# Skills this machine installed (./aurora dev install): offered
 # at each start beside the host integrations, never in the default bundle.
 INSTALLED="$LOCAL/installed-skills"
 SOCK="$DATA/aurora.sock"
@@ -256,6 +255,8 @@ start_dist() { # DATA SKILLS LOG PIDFILE [extra flags…]
   (cd "$data" || exit 1
    # The compute and workspace skills run in this machine.
    export AURORA_MACHINE_DIR="$BIN/machine"
+   # The local model's engine, and what was trained for Aurora's tools.
+   export AURORA_LOCAL_MODEL_DIR="$BIN/local-model" AURORA_LOCAL_MODEL_ADAPTER="$ROOT/local-model/tools-lora.gguf"
    nohup "$BIN/aurora-dist" -data "$data" -programs "$PROGRAMS" -skills "$skills_dir" "$@" >>"$log" 2>&1 &
    echo $! > "$pidfile")
   local sock="$data/aurora.sock"
@@ -335,19 +336,16 @@ cmd_up() {
   local opt_in="$skills_dir/opt-in"
   mkdir "$opt_in"
   python3 -I "$ROOT/dev/local_skills.py" "$opt_in"
-  # The local model's skills are copies of this release's: an older copy may
-  # name a driver version that is gone.
-  local copy
-  for copy in "$ROOT"/local-model/*.json; do
-    [[ ! -f "$INSTALLED/$(basename "$copy")" ]] || cp "$copy" "$INSTALLED/"
-  done
+  # The local model's skills came as copies before Aurora ran the model itself.
+  rm -f "$INSTALLED/model-local.json" "$INSTALLED/tools-local.json"
+  cp "$ROOT"/local-model/*.json "$opt_in/"
   if compgen -G "$INSTALLED/*.json" >/dev/null; then cp "$INSTALLED"/*.json "$opt_in/"; fi
 
   # aurora-dist serves the UI itself (-ui) on $AURORA_UI_ADDR, beside its
   # API, and sends the UI's Peers to the gateway's socket, which the gateway
   # opens once it starts.
   say "starting aurora-dist (socket $SOCK, UI http://$AURORA_UI_ADDR)"
-  local dist_flags=(-docs "$ROOT/docs" -skills-opt-in "$opt_in" -config "$(local_model_config)"
+  local dist_flags=(-docs "$ROOT/docs" -skills-opt-in "$opt_in" -config "$ROOT/aurora.json"
     -addr "$AURORA_UI_ADDR" -ui)
   [[ -z ${AURORA_DEFAULT_PROFILE:-} ]] || dist_flags+=(-default-profile "$AURORA_DEFAULT_PROFILE")
   [[ $admin == 1 ]] && dist_flags+=(-admin)
@@ -356,8 +354,6 @@ cmd_up() {
   start_dist "$DATA" "$skills_dir" "$LOCAL/logs/dist.log" "$RUN/dist.pid" "${dist_flags[@]}"
   [[ $gateway == 1 ]] && { start_gateway || true; }
 
-  # The local model's profiles follow the model: there while it runs.
-  if [[ $admin == 1 ]]; then local_model_profiles; fi
   say "up $(cat "$ROOT/VERSION")$([[ $admin == 1 ]] && echo ", admin on"): skills: $(ls "$skills_dir" | grep '\.json$' | sed 's/\.json//' | tr '\n' ' ')$(ls "$opt_in" | grep '\.json$' | sed 's/\.json//' | sed 's/^/+/' | tr '\n' ' ')"
   [[ "${AURORA_NO_OPEN:-}" == 1 ]] || open "http://$AURORA_UI_ADDR" 2>/dev/null || true
 }
@@ -424,7 +420,6 @@ cmd_status() {
   for name in dist gateway; do
     if pid_alive "$name"; then echo "$name: running (pid $(cat "$RUN/$name.pid"))"; else echo "$name: stopped"; fi
   done
-  local_model_running && echo "local model: running (pid $(cat "$RUN/local-model.pid")); ./aurora local stop frees its memory"
   if pid_alive gateway; then
     request "$GW_SOCK" GET /v1/gateway | json '"gateway: %s, endpoint %s, %s" % (d["name"], d["endpoint_id"], "online" if d["online"] else "not online yet")' || true
   fi
@@ -635,6 +630,7 @@ EOF
   local fixture_repo="$dir/repo"
   HOME="$dir" AURORA_GIT_REPOS="$fixture_repo" AURORA_FZF_ROOTS="$fixture_repo" python3 -I "$ROOT/dev/local_skills.py" "$dir/opt-in"
   [[ -s "$dir/opt-in/workspace.json" ]] || die "Missing workspace binding"
+  cp "$ROOT"/local-model/*.json "$dir/opt-in/"
   python3 -I - "$ROOT/aurora.json" "$dir/aurora.json" "$port" <<'PYTHON'
 import json, pathlib, sys
 cfg = json.loads(pathlib.Path(sys.argv[1]).read_text())
@@ -658,7 +654,7 @@ for skill in skills:
         sys.exit(skill["name"] + ": " + error)
 if not any(s["name"] == "compute" and not s.get("opt_in") for s in skills):
     sys.exit("missing base compute grant")
-expected = {"workspace"}
+expected = {"workspace", "model-local", "tools-local"}
 if os.path.isfile(sys.argv[1]):
     expected.add("fzf")
 actual = {s["name"] for s in skills if s.get("opt_in")}
@@ -767,6 +763,11 @@ cmd_rebuild() (
     cp "$src"/aurora-dist/machine/{README.md,build.sh,aurora.mak,9pnet_port.c,guest.Dockerfile,qemu-android.Dockerfile} "$stage/bin/machine/source/"
   fi
 
+  if [[ ! -f "$BIN/local-model/RELEASE" || "$(cat "$BIN/local-model/RELEASE")" != "$(sed -n 's/^RELEASE=//p' "$src/aurora-dist/localmodel/fetch.sh")" ]]; then
+    say "fetching the local model's engine (llama.cpp)"
+    "$src/aurora-dist/localmodel/fetch.sh" mac "$stage/bin/local-model"
+  fi
+
   local pins
   pins="$(cd "$src/aurora-dist" && go list -m -f '{{.Path}} {{.Version}}' github.com/aurora-capcompute/aurora-capcompute github.com/aurora-capcompute/capcompute)"
   python3 - "$stage/BUILD.json" "$(cat "$ROOT/VERSION")" "$(platform)" "$workspace" "$(go env GOVERSION)" "$(rustc --version | cut -d' ' -f2)" "$pins" "${sources[@]}" <<'PY'
@@ -783,7 +784,9 @@ open(out, "a").write("\n")
 PY
   # A failed fetch or compilation leaves the installed release intact.
   mkdir -p "$PROGRAMS" "$BIN"
-  if [[ -d "$stage/bin/machine" ]]; then rm -rf "$BIN/machine"; fi
+  for repo in machine local-model; do
+    if [[ -d "$stage/bin/$repo" ]]; then rm -rf "${BIN:?}/$repo"; fi
+  done
   mv -f "$stage/bin/"* "$BIN/"
   mv -f "$stage/programs/"* "$PROGRAMS/"
   mv -f "$stage/BUILD.json" "$ROOT/"
@@ -941,7 +944,27 @@ d = json.load(sys.stdin)
 print("fetched session %s from %s: %s" % (d["session"], sys.argv[1], ", ".join(r["label"] for r in d["revisions"])))' "$peer"
 }
 
-. "$ROOT/local-model/local.sh"
+# cmd_local does what Admin → Services does for the local model, through the
+# same API: aurora-dist runs the model.
+cmd_local() {
+  local action="${1:-status}"
+  healthy "$SOCK" || die "Aurora is not running: ./aurora up"
+  case "$action" in
+    status) ;;
+    download | start | stop | unload) api POST "/v1/admin/services/local-model/$action" >/dev/null ;;
+    log) api GET /v1/admin/services/local-model/log | json 'd["log"]'; return ;;
+    *) die "usage: ./aurora local [status | download | start | stop | unload | log]" ;;
+  esac
+  api GET /v1/admin/services | python3 -c '
+import json, sys
+s = next(s for s in json.load(sys.stdin) if s["id"] == "local-model")
+print("local model:", s["state"] + ".", s["detail"], s.get("error", ""))
+if s.get("progress"):
+    print("%d of %d MB" % (s["progress"]["done"] // 10**6, s["progress"]["total"] // 10**6))
+for f in s.get("facts", []):
+    print("  %s: %s" % (f["name"], f["value"]))'
+}
+
 
 while [[ $# -gt 0 && $1 == --* ]]; do
   case "$1" in

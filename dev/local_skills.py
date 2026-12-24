@@ -6,7 +6,6 @@ out silently."""
 import json
 import os
 from pathlib import Path
-import re
 import runpy
 import sys
 
@@ -63,31 +62,12 @@ def configured(state=None):
         yield "fzf", Unavailable(str(why))
 
 
-def project_mounts(roots):
-    if len(roots) == 1:
-        return [{"source": roots[0], "writable": True}]
-    mounts, taken = [], set()
-    for root in roots:
-        # A target is a plain name, its own in any case.
-        base = re.sub(r"[^A-Za-z0-9._-]", "-", Path(root).name).lstrip(".-") or "project"
-        name, n = base, 2
-        while name.lower() in taken:
-            name, n = f"{base}-{n}", n + 1
-        taken.add(name.lower())
-        mounts.append({"source": root, "target": "/workspace/" + name, "writable": True})
-    return mounts
-
-
 def workspace_skill():
-    roots = os.environ.get("AURORA_PROJECT_ROOTS")
-    if roots == "":
+    """The workspace skill, unless aurora.local.json allows no project. Which
+    ones a session works on is attached in the page, within its roots."""
+    if os.environ.get("AURORA_PROJECT_ROOTS") == "":
         return None
-    skill = json.loads((ROOT / "skills/workspace.json.in").read_text())
-    if roots:
-        mounts = project_mounts(roots.split(os.pathsep))
-        for environment in skill["drivers"][0]["settings"]["environments"]:
-            environment["mounts"] = mounts
-    return skill
+    return json.loads((ROOT / "skills/workspace.json.in").read_text())
 
 
 if __name__ == "__main__":
