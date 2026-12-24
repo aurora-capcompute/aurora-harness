@@ -401,13 +401,25 @@ confidence.
 ```sh
 uv tool install --python 3.13 'mlx-vlm>=0.8.6'                              # Apple's engine
 $(uv tool dir)/mlx-vlm/bin/hf download LiquidAI/LFM3-1.7B-MLX-4bit          # the model, 1 GB
-./aurora local install && ./aurora restart && ./aurora local install        # the skill, then the profiles
+./aurora local install && ./aurora restart && ./aurora local install        # the skills, then the profiles
 ./aurora local start                                                        # 1 to 2 GB of memory while it runs
 ```
 
-Then choose the profile `local` (chat and code, no tools) or `local-web`
-(public web pages too) in the composer. `./aurora local stop` frees the
-memory. The server listens on 127.0.0.1:8081 behind a key in the Keychain
+Then choose a profile in the composer: `local` (chat and code, no tools),
+`local-web` (public web pages too) or `local-tools` (web, offline commands,
+your folders, files and a confirmation gate, under one short set of rules, the
+skill `tools-local`; commands and folders need Docker and the image
+`aurora-workspace:1`). `./aurora local stop` frees the memory.
+
+The model picks the wrong tool now and then. An adapter (LoRA) trained on the
+rules of `tools-local` helps: `./aurora local start` loads one from
+`.local/local-model/tools-adapter/` (`adapters.safetensors` and
+`adapter_config.json`, as `mlx_vlm.train` writes them) when it is there, for
+every local profile. None ships with the harness. It is trained on that exact
+prompt, so train it again after changing the skill. Move the folder away and
+restart the model to go without it.
+
+The server listens on 127.0.0.1:8081 behind a key in the Keychain
 (`LOCAL_MODEL_KEY`), and fetches nothing. Once installed, Aurora trusts
 that address as a model (`trusted_models`), so chat goes to it without
 asking. The skill is `model-local`

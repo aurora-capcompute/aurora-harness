@@ -1,7 +1,11 @@
 # A small model on this Mac in place of DeepSeek, sourced by ./aurora for its
 # local command. MLX, Apple's engine, serves it on loopback behind a key kept
 # in the Keychain (LOCAL_MODEL_KEY); the skill model-local points the agent at
-# it, and the profiles local and local-web run on it. It takes 1 to 2 GB of
+# it, and the profiles local, local-web and local-tools run on it. local-tools
+# adds tools-local: web, offline commands, folders, files and a gate under one
+# short set of rules. An adapter (LoRA) in .local/local-model/tools-adapter/,
+# trained on those rules, is loaded over the model when it is there: it picks
+# the right tool more often. It takes 1 to 2 GB of
 # memory while it runs, so it starts and stops on its own.
 #
 #   ./aurora local install         the profiles and the skill (once), then restart Aurora
@@ -41,14 +45,16 @@ local_model_install() {
   keychain_has LOCAL_MODEL_KEY || openssl rand -hex 32 | keychain_put LOCAL_MODEL_KEY
   mkdir -p "$INSTALLED"
   local fresh=0 name
-  cmp -s "$ROOT/local-model/model-local.json" "$INSTALLED/model-local.json" || fresh=1
-  cp "$ROOT/local-model/model-local.json" "$INSTALLED/"
+  for name in model-local tools-local; do
+    cmp -s "$ROOT/local-model/$name.json" "$INSTALLED/$name.json" || fresh=1
+    cp "$ROOT/local-model/$name.json" "$INSTALLED/"
+  done
   if [[ $fresh == 1 ]]; then
-    say "the skill model-local is installed: ./aurora restart, then ./aurora local install once more for the profiles"
+    say "the skills model-local and tools-local are installed: ./aurora restart, then ./aurora local install once more for the profiles"
     return
   fi
   healthy "$SOCK" || die "start Aurora first: ./aurora up"
-  for name in local local-web; do
+  for name in local local-web local-tools; do
     api PUT "/v1/admin/profiles/$name" "$(cat "$ROOT/local-model/profiles/$name.json")" >/dev/null
     say "profile $name is ready"
   done
@@ -63,16 +69,21 @@ local_model_start() {
     die "the model is not downloaded (1 GB): \$(uv tool dir)/mlx-vlm/bin/hf download $LOCAL_MODEL"
   keychain_has LOCAL_MODEL_KEY || die "not installed yet: ./aurora local install"
   mkdir -p "$RUN" "$LOCAL/logs"
+  local adapter=()
+  [[ ! -f "$LOCAL/local-model/tools-adapter/adapters.safetensors" ]] || adapter=(--adapter-path "$LOCAL/local-model/tools-adapter")
   # Offline: it serves this model alone, and fetches nothing. The prompt
-  # cache stays in memory (at most half a gigabyte), never on disk.
+  # cache stays in memory (at most half a gigabyte), never on disk. MLX refuses
+  # a request unless this much memory is free beyond what it needs; its default,
+  # 1 GB, refused ordinary requests on a Mac with 8 GB. Reading the prompt in
+  # smaller steps keeps the peak low.
   (cd "$LOCAL" || exit 1
    MLX_VLM_SERVER_API_KEY="$(/usr/bin/security find-generic-password -s "$KEYCHAIN" -a LOCAL_MODEL_KEY -w)" \
-   HF_HUB_OFFLINE=1 APC_ENABLED=1 APC_DISK_ENABLED=0 APC_MEMORY_MAX_GB=0.5 \
-     nohup "$server" --model "$LOCAL_MODEL" --host "${LOCAL_MODEL_ADDR%:*}" --port "${LOCAL_MODEL_ADDR#*:}" \
-     --log-level WARNING >"$LOCAL/logs/local-model.log" 2>&1 &
+   HF_HUB_OFFLINE=1 APC_ENABLED=1 APC_DISK_ENABLED=0 APC_MEMORY_MAX_GB=0.5 APC_MEMORY_RESERVE_GB=0.25 \
+     nohup "$server" --model "$LOCAL_MODEL" ${adapter[@]+"${adapter[@]}"} --host "${LOCAL_MODEL_ADDR%:*}" --port "${LOCAL_MODEL_ADDR#*:}" \
+     --prefill-step-size 512 --log-level WARNING >"$LOCAL/logs/local-model.log" 2>&1 &
    echo $! > "$RUN/local-model.pid")
   for _ in $(seq 1 120); do
-    local_model_chat && { say "the local model is ready: choose the profile local or local-web; ./aurora local stop frees its memory"; return; }
+    local_model_chat && { say "the local model is ready: choose the profile local, local-web or local-tools; ./aurora local stop frees its memory"; return; }
     pid_alive local-model || { tail -5 "$LOCAL/logs/local-model.log" >&2; die "the local model exited; log above"; }
     sleep 0.5
   done
