@@ -1,8 +1,7 @@
 {
-  "description": "Day to day: the model and its memory, clear writing, offline analysis, files for the person, the web, a gate for the few decisions that are the person's, and the skill loader and writer. The loader adds the rest when a task needs it, without asking: the investigation method (investigation, progress) for investigations and precise answers, and browser, your documents, code collaboration, the host integrations.",
+  "description": "Day to day: the model, clear writing, offline analysis, files for the person, the web, a gate for the few decisions that are the person's, and the skill loader and writer. The loader adds the rest when a task needs it, without asking: the investigation method (investigation, progress) for investigations and precise answers, and browser, your documents, code collaboration, the host integrations.",
   "skills": [
     "model",
-    "memory",
     "writing",
     "artifacts",
     "compute",

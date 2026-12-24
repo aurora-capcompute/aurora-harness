@@ -5,7 +5,7 @@
     {
       "name": "images",
       "driver": "core.workspace",
-      "version": "2.2",
+      "version": "2.3",
       "settings": {
         "registries": ["docker.io", "ghcr.io", "mcr.microsoft.com", "quay.io"],
         "environments": [

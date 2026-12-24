@@ -3,7 +3,7 @@
     python3 -I dev/fake-model.py [port]      # default 18999
 
 It answers the agent deterministically from the last user message:
-  - "Check the session catalog.": verifies the default tools and reads the local catalog
+  - "Check the session memory.": verifies the default tools and reads the ledger's index
   - contains "tool":     reasoning + a web GET of https://example.com/ and a
                          memory__read, then (after the tool results) a Markdown answer
   - contains "approval": the same, but GET https://example.org/ (grant it with
@@ -100,17 +100,16 @@ def reply(body):
     # Handle advice before the bounded transcript can trigger another mode.
     if "The agent asks you:" in str(user):
         return {"role": "assistant", "content": "Advisor: I read %d messages; check the plan twice." % str(user).count("\n### ")}
-    if text == "check the session catalog.":
+    if text == "check the session memory.":
         tools = {t["function"]["name"] for t in body.get("tools", [])}
-        required = {"memory__read", "memory__put", "compute__run", "compute__mount",
-                    "compute__publish", "artifacts__save"}
+        required = {"memory__read", "memory__put", "compute__run", "compute__publish", "artifacts__save"}
         if ("aurora_cache" in body or not required <= tools or
                 any(t.startswith("journal__") for t in tools)):
             return {"role": "assistant", "content": "Unexpected model request."}
         if messages[-1]["role"] != "tool":
-            return call("memory__read", {"path": "/memory/catalog.json"})
-        ok = "available" in messages[-1]["content"]
-        return {"role": "assistant", "content": "Catalog checked." if ok else "Catalog unavailable."}
+            return call("memory__read", {"path": "/memory/conversation/index.jsonl"})
+        ok = '"status":"result"' in messages[-1]["content"].replace(" ", "")
+        return {"role": "assistant", "content": "Memory checked." if ok else "Memory unavailable."}
     if "abort" in text:
         last = messages[-1] if messages else {}
         tool = last.get("name") if last.get("role") == "tool" else None
@@ -161,7 +160,7 @@ def reply(body):
                 "content": "Let me look that up.",
                 "tool_calls": [
                     {"id": "call_1", "type": "function", "function": {"name": "web__GET", "arguments": json.dumps({"url": url})}},
-                    {"id": "call_2", "type": "function", "function": {"name": "memory__read", "arguments": json.dumps({"path":"/memory/catalog.json"})}}]}
+                    {"id": "call_2", "type": "function", "function": {"name": "memory__read", "arguments": json.dumps({"path": "/memory/ledger/index.jsonl"})}}]}
     if "diagram" in text:
         return {"role": "assistant", "reasoning_content": "A diagram answers this.",
                 "content": "Here is the diagram:\n\n```mermaid\nflowchart TD\n  A[\"Edward III<br/>1327–1377\"] --> B[Edward, the Black Prince]\n"

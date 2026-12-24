@@ -97,12 +97,7 @@ header switches between this Aurora and a peer that granted it control.
 
 ## Settings
 
-`aurora.json` sets the UI address, default profile and flow policy. The
-`confidential_sources` labels also count as confidential. Only the exact
-model endpoints in `trusted_models` can receive chat without an extra host
-approval. Other external destinations require approval for confidential
-data. Review `trusted_mcp` before adding a server. Skill restrictions still
-apply. The runtime always protects `secret`.
+`aurora.json` sets the UI address and the default profile.
 
 Use the ignored `aurora.local.json` for machine settings. For example,
 `{"addr":"127.0.0.1:8091","workspace":{"roots":["/absolute/project"]}}`
@@ -139,38 +134,51 @@ from the configured provider. Select compatible IDs and save the skill.
 A process runs with skills: each makes some driver instances (`"drivers":
 [{"name", "driver", "version", "settings", "syscalls"}]`: `web` is an instance
 of `core.internet`) and tells the model how to use them; the model's tools are
-named after the instances (`web__GET`, `memory__read`).
+named after the instances (`web__GET`). Memory is not a skill: every process has it, as the system
+call `sys.memory`, and the model reads and writes it with `memory__read` and
+`memory__put`.
 
 **The base bundle.** A process that names no skills starts with the `base`
-profile (`skills/profiles/base.json`): `model`, `memory`, `writing`,
+profile (`skills/profiles/base.json`): `model`, `writing`,
 `artifacts`, `compute`, `web`, `gate`, `skill-loader` and `skill-writer`. Everything else
 is installed and the skill loader adds it when a task needs it, without asking
 you: the investigation method (`investigation`, `progress`)
 when you ask for an investigation or a precise, verified answer; `browser`,
 `docs`, `code-collaboration`, the host integrations and the skills you
 installed (`dev install`). To ship another selection, put a file
-such as `{"skills":["model","memory","docs"]}` in `skills/profiles/reader.json`
+such as `{"skills":["model","docs"]}` in `skills/profiles/reader.json`
 and set `AURORA_DEFAULT_PROFILE=reader`; a choice saved in **Admin → Profiles**
 takes precedence, and an explicit skill list always does.
 
 **What asks first.** The skill loader adds installed skills, and the browser
-clicks and types, without a prompt. Aurora asks before reading classified memory pages, mounting
-protected data, publishing workbench files, streaming downloads or saving a
-shared lesson. Individual tools can require further approvals, including for
-sending confidential data to the web. Review the grants before use. To make a
+clicks and types, without a prompt. Aurora asks before opening a project
+folder, building an image, publishing workbench files, streaming downloads or
+saving a shared lesson. The agent sees everything in its own session. To make a
 skill stricter, add `"require_approval": true` to a syscall in
 **Admin → Skills**.
+
+**Labels.** To ask only when certain data was read, use a label. In
+**Admin → Skills**, give a syscall a word of yours under **Label results as**,
+such as `internal` on your issue tracker's search, and put the same word under
+**Blocked by** on another, such as `GET` of `web`. Once a session has read
+something labelled `internal`, that `GET` asks you first, says which call the
+label came from, and you allow it once, for the session, or not at all. The
+session's header shows the labels it holds. **Admin → Labels** lists what adds
+each label and what it blocks. The shipped skills use none, so the agent may
+put what it read in a web request, and a web page it reads can try to make it:
+label what must not leave. Your secrets are safe either way: the server adds
+them to requests itself, and takes them, and text that looks like a key, out of
+results and of what the model is sent.
 
 | Skill | Grants |
 | --- | --- |
 | `model` | DeepSeek, one connection: the model the agent runs on (`deepseek-flash`, strict tool calls, at its beta endpoint); the one it consults on a hard step (`deepseek-v4-pro`, `model__ask`, which reads the conversation so far); what you say (a recording, or a dropped audio file) as text (`stt`), a dropped picture described (`describe`), and an answer read aloud (`tts`) |
-| `web` | `GET` and `HEAD` on public pages and APIs. Confidential data requires approval. A secret label blocks the request. |
+| `web` | `GET` and `HEAD` on public pages and APIs |
 | `browser` | a real Firefox in a window: pages, snapshots, clicks, fields and keys; it hands the browser to you to sign in ([The browser](#the-browser)) |
 | `compute` | Offline shell for searching session files, transforming data and publishing results. |
-| `memory` | a read-only ledger of visible tool calls and versioned notes for findings and follow-ups |
 | `artifacts` | Save a file for the user. Use compute to inspect or transform existing files. |
 | `visualization` | On-demand guidance for diagrams and charts. Grants no tools. |
-| `docs` | Save a shared lesson with approval. Read documents through memory or search the library with compute. |
+| `docs` | Search and read your documents, and save a shared lesson with your approval. |
 | `gate` | asking you before an act that cannot be undone and is done in your name, or a choice that is yours |
 | `skill-loader` | list skills and add or remove them for the session, without asking |
 | `progress` | report material findings during a run |
@@ -185,16 +193,10 @@ active. Include the loader alongside `skill-writer` for proposal activation.
 
 ### Work with session files
 
-Use `memory__read` for a single revision-visible file. Protected pages require
-approval for that page only, independent of compute mounts. Index pages
-inherit the labels of their source records. Direct reads need no container.
-
-For broad documentation searches, approve `compute__mount` with
-`documentation=true` and `labels=[]`. This copies the full indexed library,
-including shared lessons, into a read-only snapshot under `/memory/docs`.
-It grants no host directory access. Outputs inherit `docs_data` until the
-workbench is discarded. Read individual files with `memory__read`. The docs skill exposes only
-`remember` to the model. Use `~docs:` in the file finder to search local documentation by filename.
+Every process reads its session's memory with `memory__read`, one file at a
+time, and keeps notes with `memory__put`. The files are those its revision
+sees: conversation turns, the ledger of calls and their results, notes,
+findings, abort messages, artifacts and the outline.
 
 Use `memory__read` on `/memory/ledger/index.jsonl`,
 `/memory/conversation/index.jsonl`, or `/memory/findings/current.jsonl`.
@@ -203,8 +205,6 @@ A JSON pointer selects a field. Follow `coverage.next` for partial reads.
 Use JSON pointers only on ledger results. For an attachment, look up its
 exact ref in `/memory/versions/artifacts.jsonl`. The latest version under
 `/memory/artifacts/` may have changed since the message was sent.
-The model can call `memory__read` and `memory__put`. A separate hidden
-journal grant lets the agent restore state and check evidence across runs.
 
 In **History**, expand **Prompt cache by process and revision**. Each call
 counts once on the branch where it ran. Read rates use only input tokens
@@ -216,18 +216,10 @@ Each process starts its own context.
 The base profile includes **compute**. It runs in the same kind
 of machine as **workspace**, a separate one without host projects or network access.
 
-1. Read `/memory/catalog.json` with `memory__read`. Each group in `available`
-   lists the missing classifications and the count of entries behind them.
-   Approve `compute__mount` only for classifications the task needs.
-   Outputs inherit mounted classifications and the provenance of all visible
-   data. The runtime tracks `driver:` and `instance:` labels automatically.
-2. Search the read-only view with `rg` or `jq`. The view includes conversation
-   turns, visible ledger entries, notes and their versions, findings, abort
-   messages and artifacts. A `confidential` mount also admits session uploads
-   and annotations visible at the fork point, subject to other labels.
-   The latest files live under `/memory/artifacts`. Browse all authorized
-   versions at `/memory/versions/artifacts/io/<id>/<name>`. Use `memory__put` to save a concise note.
-3. Write temporary output to `/work`. Ask for `compute__publish` with
+1. Search the read-only view of the session's memory with `rg` or `jq`. The
+   latest files live under `/memory/artifacts`. Browse all versions at
+   `/memory/versions/artifacts/io/<id>/<name>`.
+2. Write temporary output to `/work`. Ask for `compute__publish` with
    `source=/work/report.md` and `destination=/memory/artifacts/report.md`.
    Approve the copy to keep it. Use `/memory/notes/summary.md` for a text note.
    Temporary files can disappear on rollback, expiry, restart or process exit.

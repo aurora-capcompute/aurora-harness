@@ -1,4 +1,4 @@
-"""Read only machine-specific settings. Never merge them into the trust policy."""
+"""Read only machine-specific settings."""
 import json
 import os
 from pathlib import Path
@@ -15,8 +15,8 @@ def unique(pairs):
 
 def settings(root):
     base = json.loads((root / "aurora.json").read_text(), object_pairs_hook=unique)
-    if not isinstance(base.get("flow"), dict) or not base.get("skills", {}).get("default_profile"):
-        raise ValueError("flow and default profile required")
+    if not base.get("skills", {}).get("default_profile"):
+        raise ValueError("default profile required")
     path = root / "aurora.local.json"
     local = json.loads(path.read_text(), object_pairs_hook=unique) if path.exists() or path.is_symlink() else {}
     if not isinstance(local, dict) or local.keys() - {"addr", "tools", "workspace"}:

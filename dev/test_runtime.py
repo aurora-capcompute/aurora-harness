@@ -10,12 +10,12 @@ import runtime
 
 
 class SettingsTest(unittest.TestCase):
-    def test_local_settings_cannot_replace_flow_policy(self):
+    def test_local_settings_are_only_this_machines(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             (root / "aurora.json").write_text((runtime.ROOT / "aurora.json").read_text())
             path = root / "aurora.local.json"
-            for invalid in ('{"flow":{}}', '{"workspace":{"roots":["/"]}}', '{"tools":{},"tools":{}}'):
+            for invalid in ('{"skills":{}}', '{"workspace":{"roots":["/"]}}', '{"tools":{},"tools":{}}'):
                 path.write_text(invalid)
                 with self.assertRaises(ValueError):
                     runtime.settings(root)

@@ -2,9 +2,9 @@
   "description": "Tools for the small model on this Mac: web pages, offline commands, your folders, files and a confirmation gate, with one short set of rules.",
   "instructions": "Answer in text, code included, unless the request needs a tool:\n- A web address: web__GET.\n- An exact calculation, count or hash, or running code: compute__run (sh or python3, offline, cannot see the user's folders).\n- A folder such as /Users/x/app: workspace__open with it (writable: true to change files), then workspace__exec there.\n- A file, document, page, table or diagram to keep: artifacts__save, then link it as [title](artifact:REF).\n- To ask or confirm first: gate.\nReport only what a tool returned. Short sentences, main point first.",
   "drivers": [
-    {"name": "web", "driver": "core.internet", "version": "2.1", "rerun_unfinished": true, "settings": {"timeout_ms": 20000, "max_response_bytes": 2097152}, "syscalls": [{"name": "GET", "domains": [{"domain": "*"}], "labels": ["untrusted_web"], "taints": ["secret", "confidential"]}]},
-    {"name": "compute", "driver": "core.workspace", "version": "2.2", "syscalls": [{"name": "run"}]},
-    {"name": "workspace", "driver": "core.workspace", "version": "2.2", "settings": {"max_timeout_seconds": 600}, "syscalls": [{"name": "open", "require_approval": true}, {"name": "exec", "labels": ["confidential"], "taints": ["secret"]}]},
+    {"name": "web", "driver": "core.internet", "version": "2.1", "rerun_unfinished": true, "settings": {"timeout_ms": 20000, "max_response_bytes": 2097152}, "syscalls": [{"name": "GET", "domains": [{"domain": "*"}]}]},
+    {"name": "compute", "driver": "core.workspace", "version": "2.3", "syscalls": [{"name": "run"}]},
+    {"name": "workspace", "driver": "core.workspace", "version": "2.3", "settings": {"max_timeout_seconds": 600}, "syscalls": [{"name": "open", "require_approval": true}, {"name": "exec"}]},
     {"name": "artifacts", "driver": "core.artifacts", "version": "1.1", "rerun_unfinished": true, "syscalls": [{"name": "save"}]},
     {"name": "gate", "driver": "core.gate", "version": "1.0"}
   ]

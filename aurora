@@ -631,11 +631,10 @@ EOF
   HOME="$dir" AURORA_GIT_REPOS="$fixture_repo" AURORA_FZF_ROOTS="$fixture_repo" python3 -I "$ROOT/dev/local_skills.py" "$dir/opt-in"
   [[ -s "$dir/opt-in/workspace.json" ]] || die "Missing workspace binding"
   cp "$ROOT"/local-model/*.json "$dir/opt-in/"
-  python3 -I - "$ROOT/aurora.json" "$dir/aurora.json" "$port" <<'PYTHON'
+  python3 -I - "$ROOT/aurora.json" "$dir/aurora.json" <<'PYTHON'
 import json, pathlib, sys
 cfg = json.loads(pathlib.Path(sys.argv[1]).read_text())
 cfg.pop("addr", None)
-cfg["flow"]["trusted_models"] = ["http://127.0.0.1:" + sys.argv[3] + "/v1"]
 pathlib.Path(sys.argv[2]).write_text(json.dumps(cfg))
 PYTHON
   start_dist "$dir/data" "$skills_dir" "$dir/dist.log" "$dir/dist.pid" -docs "$dir/docs" -skills-opt-in "$dir/opt-in" -config "$dir/aurora.json" -ui -addr "127.0.0.1:$ui_port"
@@ -663,14 +662,14 @@ if actual != expected:
 
   local session proc snap status
   session="$(api POST /v1/sessions '{}' | json 'd["session"]["id"]')"
-  proc="$(api POST "/v1/sessions/$session/processes" '{"input":"Check the session catalog."}' | json 'd["id"]')"
+  proc="$(api POST "/v1/sessions/$session/processes" '{"input":"Check the session memory."}' | json 'd["id"]')"
   for _ in $(seq 1 60); do
     snap="$(api GET "/v1/processes/$proc")"
     status="$(json 'd["status"]' <<<"$snap")"
     case "$status" in
       completed)
-        [[ "$(json 'd.get("answer","")' <<<"$snap")" == "Catalog checked." ]] || die "the agent could not verify the default tools and session catalog"
-        say "ok: the agent read the session catalog, and $(api GET /v1/skills | json 'len(d)') skills compile"
+        [[ "$(json 'd.get("answer","")' <<<"$snap")" == "Memory checked." ]] || die "the agent could not verify the default tools and the session's memory"
+        say "ok: the agent read the session's memory, and $(api GET /v1/skills | json 'len(d)') skills compile"
         return 0 ;;
       failed|stopped|interrupted|broken) die "the run $status: $(json 'd.get("error","")' <<<"$snap")" ;;
     esac
