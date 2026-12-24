@@ -7,11 +7,9 @@
 #                                  start aurora-dist, the gateway to other Aurora instances
 #                                  and the UI, and open the UI; --no-gateway leaves
 #                                  the gateway out, --no-admin the UI's skill editing
-#   ./aurora init --workspace-only   prepare the Docker image, to run workspaces in Docker
-#   ./aurora init [NAME…]          set up the skills that need something on this machine (file search,
-#                                  Serena): checks it, offers to install what is missing with
-#                                  Homebrew, asks their options; run again to change an answer
-#                                  (NAME: one of them)
+#   ./aurora init [NAME…]          set up the skills that need something on this machine (file search):
+#                                  checks it, offers to install what is missing with Homebrew,
+#                                  asks its options; run again to change an answer
 #   ./aurora secrets [list | set NAME | rm NAME | import]
 #                                  the keys, in the macOS Keychain (service aurora): by name
 #                                  only; set reads a value hidden; import moves .env's
@@ -46,8 +44,6 @@
 #                                  or --workspace (uses go.work); --machine also builds the
 #                                  workspace machine (QEMU and its Linux; needs Docker, uv, brew)
 #   ./aurora reset                 stop, and delete every local session (.local/data)
-#   ./aurora mcp …                 optional MCP servers beside Aurora (serena: code by symbols):
-#                                  add, start, stop; ./aurora mcp help
 #
 # Aurora working on itself (dev/skills/):
 #   ./aurora dev install [--workspace DIR] [--force]
@@ -76,7 +72,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LOCAL="$ROOT/.local"
 RUN="$LOCAL/run"
 DATA="$LOCAL/data"
-# Skills this machine installed (./aurora dev install, ./aurora mcp …): offered
+# Skills this machine installed (./aurora dev install, ./aurora local install): offered
 # at each start beside the host integrations, never in the default bundle.
 INSTALLED="$LOCAL/installed-skills"
 SOCK="$DATA/aurora.sock"
@@ -331,15 +327,9 @@ cmd_up() {
   export AURORA_AUDIT_KEY_FILE="$LOCAL/audit.key"
   # The first start at a terminal offers to set up the optional integrations.
   if [[ ! -f "$LOCAL/integrations.json" && -t 0 && "${AURORA_NO_INIT:-}" != 1 ]]; then
-    read -r -p "Set up the optional integrations now (file search, Serena)? [y/N] " answer
+    read -r -p "Set up the optional integrations now (file search)? [y/N] " answer
     if [[ $answer =~ ^[Yy] ]]; then cmd_init; else echo '{}' > "$LOCAL/integrations.json"; say "./aurora init sets them up later"; fi
   fi
-  # The MCP servers set up (Serena's projects) start with Aurora, unless
-  # Serena was declined.
-  local server
-  declined serena || for server in $(mcp_servers); do
-    mcp_installed "$server" && ! mcp_running "$server" && { cmd_mcp "$server" start >/dev/null 2>&1 && say "started $server" || say "$server did not start: ./aurora mcp $server logs"; }
-  done
   local skills_dir; skills_dir="$(skills)"
   # Opt-in: the host integrations configured and working here, and the
   # skills this machine installed. A process selects them, or the skill
@@ -348,7 +338,6 @@ cmd_up() {
   mkdir "$opt_in"
   python3 -I "$ROOT/dev/local_skills.py" "$opt_in"
   if compgen -G "$INSTALLED/*.json" >/dev/null; then cp "$INSTALLED"/*.json "$opt_in/"; fi
-  if declined serena; then rm -f "$opt_in"/serena-*.json; fi
 
   # aurora-dist serves the UI itself (-ui) on $AURORA_UI_ADDR, beside its
   # API, and sends the UI's Peers to the gateway's socket, which the gateway
@@ -369,18 +358,13 @@ cmd_up() {
   [[ "${AURORA_NO_OPEN:-}" == 1 ]] || open "http://$AURORA_UI_ADDR" 2>/dev/null || true
 }
 
-# declined says whether init recorded NAME as declined.
-declined() {
-  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])).get(sys.argv[2],{}); sys.exit(0 if d and not d.get("enabled") else 1)' "$LOCAL/integrations.json" "$1" 2>/dev/null
-}
-
 # cmd_init sets up the integrations that need something on this machine
 # (dev/init.py): their system requirements, installed with Homebrew on a yes,
 # and their options, recorded in .local/integrations.json.
 cmd_init() {
   command -v python3 >/dev/null || die "init needs python3 (xcode-select --install)"
   mkdir -p "$LOCAL"
-  python3 -I "$ROOT/dev/init.py" "$LOCAL/integrations.json" "$ROOT/aurora" "$@"
+  python3 -I "$ROOT/dev/init.py" "$LOCAL/integrations.json" "$@"
 }
 
 # start_gateway starts the gateway beside aurora-dist, and waits until its API
@@ -444,8 +428,6 @@ cmd_status() {
     echo "health: ok"
     echo "waiting approvals: $(api GET /v1/tasks | json 'len(d)')"
   fi
-  local name
-  for name in $(mcp_servers); do mcp_installed "$name" && echo "mcp $(mcp_list | grep "^$name ")"; done
   return 0
 }
 
@@ -955,7 +937,6 @@ d = json.load(sys.stdin)
 print("fetched session %s from %s: %s" % (d["session"], sys.argv[1], ", ".join(r["label"] for r in d["revisions"])))' "$peer"
 }
 
-. "$ROOT/mcp/mcp.sh"
 . "$ROOT/local-model/local.sh"
 
 while [[ $# -gt 0 && $1 == --* ]]; do
@@ -989,7 +970,6 @@ case "${1:-up}" in
   api)     shift; api "$@"; echo ;;
   check)   cmd_check ;;
   rebuild) shift; cmd_rebuild "$@" ;;
-  mcp)     shift; cmd_mcp "$@" ;;
   local)   shift; cmd_local "$@" ;;
   peers)   shift; cmd_peers "$@" ;;
   dev)     shift; cmd_dev "$@" ;;

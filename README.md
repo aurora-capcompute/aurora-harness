@@ -48,7 +48,6 @@ Then chat with the agent in the UI, or from the terminal:
 | `./aurora rebuild [--src DIR] [--workspace]` | build the binaries from source, see [Building](#building) |
 | `./aurora reset` | stop, and delete every local session |
 | `./aurora local [install\|start\|stop\|status\|logs]` | a small model on this Mac: see [A model on this Mac](#a-model-on-this-mac) |
-| `./aurora mcp …` | optional MCP servers beside Aurora: see [MCP servers](#mcp-servers) |
 
 `--env FILE` before the command (or `AURORA_ENV_FILE`) uses another settings
 file: `./aurora --env ~/aurora.env up`.
@@ -66,8 +65,7 @@ sources (the checkouts beside this repository, or `--workspace DIR`):
 | `dev-workflow` | how to work: read, change, test, rebuild, restart, look at the UI, report results |
 | `dev-android` | aurora-android: the core's tests, the APK, the emulator, the app on it (launch, screen, tap, type, log), the phone's own API, all through `aurora-android/dev/android.sh` |
 
-With Serena (`./aurora mcp serena add ..`) it reads and edits the code by
-symbols. `./aurora restart` loads the skills; `./aurora dev remove` removes
+`./aurora restart` loads the skills; `./aurora dev remove` removes
 them. These commands run without approval. Enable them only for runs
 you trust to change your checkouts.
 
@@ -150,7 +148,7 @@ is installed and the skill loader adds it when a task needs it, without asking
 you: the investigation method (`investigation`, `progress`)
 when you ask for an investigation or a precise, verified answer; `browser`,
 `docs`, `code-collaboration`, the host integrations and the skills you
-installed (`dev install`, MCP servers). To ship another selection, put a file
+installed (`dev install`). To ship another selection, put a file
 such as `{"skills":["model","memory","docs"]}` in `skills/profiles/reader.json`
 and set `AURORA_DEFAULT_PROFILE=reader`; a choice saved in **Admin → Profiles**
 takes precedence, and an explicit skill list always does.
@@ -305,12 +303,11 @@ for one, to change them. The first `./aurora up` at a terminal offers it.
 
 | Integration | Installs (Homebrew) | Asks |
 | --- | --- | --- |
-| `fzf` | requires fd and fzf | repositories to search by filename |
-| `serena` | `uv`; per language: `node` (TypeScript and JavaScript), `gopls` (Go), `rust-analyzer` (Rust); Python needs nothing | the languages, and the projects to add |
+| `fzf` | `fd` and `fzf` | repositories to search by filename |
 
 An enabled integration is offered as an opt-in skill, which the skill loader
 adds when a task needs it, and only while its own check passes at start; `up`
-says why one is left out. Serena's project servers start with `up`.
+says why one is left out.
 Environment variables still override for scripted setups:
 
 | Skill | Setting | Access |
@@ -422,50 +419,6 @@ asking. The skill is `model-local`
 tools alone and at most 12 turns. The model has its own license, free below
 10 million US dollars of yearly revenue.
 
-## MCP servers
-
-Two optional servers give the agent more to work with. Each is set up once,
-then started and stopped on its own; setting it up writes its skill to
-`.local/installed-skills/`, which each start offers as an opt-in skill:
-restart Aurora (`./aurora restart`) to add it. A server is an instance of `core.mcp` named
-after it; a skill written before 0.11.0 (with `syscalls` grants) is not read,
-so write it again (`./aurora mcp NAME skill`).
-
-| Server | What the agent gets | Needs |
-| --- | --- | --- |
-| `serena-<project>` | a project's code by its symbols, over language servers: find a symbol, its references and implementations, diagnostics; edit a symbol's body, insert, replace text, create files, rename and delete symbols ([Serena](https://github.com/oraios/serena) v2.1.0) | [uv](https://docs.astral.sh/uv/); per language: Go (gopls, installed for you), Rust (rust-analyzer, installed with rustup), TypeScript and JavaScript (Node.js) |
-
-```sh
-./aurora mcp serena add ~/code/myapp                 # serena-myapp; --name to call it something else
-./aurora mcp serena add ~/code/api --languages go     # another project, another server: serena-api
-./aurora mcp serena start                             # every project's server
-./aurora restart                                      # adds their skills
-./aurora mcp                                          # what is installed, what runs, where
-```
-
-- **Projects.** Each project you add is a server of its own, `serena-<name>`, on a
-  port of its own, with a skill of its own: `.local/installed-skills/serena-<name>.json`, whose
-  tools reach that project only. A process can name the projects it works on
-  (`./aurora ask -s serena-myapp,model "…"`). Serena's settings for a project, its
-  `project.yml` and its caches stay in `.local/mcp/serena-<name>/`: nothing is written
-  into the project. `./aurora mcp serena remove NAME` forgets one and leaves its code
-  as it is.
-- **Languages.** `--languages go,rust,typescript` is the default; `typescript` covers
-  JavaScript. Adding a project again keeps its `project.yml` and adds a language it
-  lacks.
-- **Approvals.** None: Serena reads and edits the project with no one asked. Keep
-  the project in git and review what it changed. Its shell tool and memories are
-  not granted at all.
-- **State.** Each Serena server keeps its project's language servers warm for as long
-  as it runs.
-- **Other commands.** `./aurora mcp NAME stop | restart | status | logs`, where NAME is
-  `serena-<name>`; `./aurora mcp start | stop` for every installed server;
-  `./aurora mcp NAME skill` pins the running server's tools in its skill again
-  (after an upgrade, with Aurora up); `serena add DIR --force` replaces a skill you
-  edited with the shipped one, keeping yours in `.local/mcp/NAME/`.
-- All listen on `127.0.0.1` only, on the first free ports from 9121 (`--port` at
-  `add`).
-
 ## The browser
 
 The `browser` skill gives the agent aurora-dist's `core.browser`
@@ -549,9 +502,9 @@ All three require approval in the bundled skill. Skills that grant
 gone: their instructions are the `model` skill's.
 
 From 0.14.0, there are no skill override files: `skills.overrides/` is not
-read. Change a skill in the editor instead; `./aurora dev install` and the MCP
-servers write to `.local/installed-skills/`, offered as opt-in skills (run
-`./aurora dev install --force` and `./aurora mcp NAME skill` again). A process
+read. Change a skill in the editor instead; `./aurora dev install`
+writes to `.local/installed-skills/`, offered as opt-in skills (run
+`./aurora dev install --force` again). A process
 that names no skills gets the `base` profile; the skill loader adds `web`,
 `browser` and the rest when needed. `core.internet`, `core.scratch` and
 `core.browser` are 2.0: a skill of yours written for 1.0 is invalid until you
