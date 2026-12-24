@@ -5,7 +5,7 @@
     {
       "name": "model",
       "driver": "core.openaiApi",
-      "version": "1.8",
+      "version": "1.10",
       "rerun_unfinished": true,
       "settings": {
         "base_url": "https://api.deepseek.com/beta",
@@ -16,6 +16,7 @@
         },
         "default_model": "deepseek-flash",
         "provider": "deepseek",
+        "protocol": "responses",
         "allowed_models": [
           "deepseek-flash",
           "deepseek-v4-pro"

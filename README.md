@@ -563,3 +563,5 @@ left out.
 Apache 2.0: see `LICENSE` and `NOTICE`. The workspace machine in
 `bin/*/machine/` holds programs of others, QEMU and Linux among them, under
 their own licenses: its `SOURCES.md` says which, and where their sources are.
+`local-model/tools-lora.gguf` is a modified work of LiquidAI's model, under the
+LFM Open License (`local-model/LICENSE-LFM`), which limits commercial use.
