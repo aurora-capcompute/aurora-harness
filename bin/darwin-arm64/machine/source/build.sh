@@ -57,7 +57,8 @@ case "$what" in
     export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.0}"
     # The oldest SDK here: what a later macOS added then fails to link, and not
     # on the Mac of someone who does not have it.
-    sdk="$(ls -d "$(xcode-select -p)"/SDKs/MacOSX[0-9]*.sdk 2>/dev/null | sort -V | head -1)"
+    tools="$(xcode-select -p)"
+    sdk="$(find "$tools/SDKs" "$tools/Platforms/MacOSX.platform/Developer/SDKs" -maxdepth 1 -name 'MacOSX[0-9]*.sdk' 2>/dev/null | sort -V | head -1)" || true
     [[ -z $sdk ]] || export SDKROOT="$sdk"
     # Link brew's libraries in: the shipped program needs nothing installed.
     mkdir "$work/lib"

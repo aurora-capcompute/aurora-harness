@@ -1,4 +1,4 @@
-9c9f1e3eb6310c09b75ea155a8b055df130e6b7ecad9530c9a800c59971daeb5  bin/darwin-arm64/aurora-dist
+cc1325fc49f3360b6ce671026364b7fa36a4830c49a28d054cd9b1a1cb2598f1  bin/darwin-arm64/aurora-dist
 9c4cc7df68481a3539cb289c13528b25449f6171e338c2823d6f3d75eac1923f  bin/darwin-arm64/aurora-gateway
 94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d  bin/darwin-arm64/local-model/LICENSE
 751931f6bc040682f10b60f0878e94fb5b0d5d2f410098e70b830c18191aa755  bin/darwin-arm64/local-model/RELEASE
@@ -20,7 +20,7 @@ b98ac18a32c1f421253cdf26b304884469a9f40f585d1bab8579544ca3a3108f  bin/darwin-arm
 0f4be7b2e35b33b9987e149c6afdf926fad351b12bd27a2b8d04039ba7fce902  bin/darwin-arm64/machine/source/9pnet_port.c
 b3ea3b8192c1e76138abb917a7122087cad541648523820f667448f6d196d125  bin/darwin-arm64/machine/source/README.md
 a56f1471b9fc55611ff5549636775b7ef910eba9ed414affbae1c4c7f27ee651  bin/darwin-arm64/machine/source/aurora.mak
-3449207fdf51260463e6ed310664ecca3491bac8b8a6c4b73cf33869a3b115ea  bin/darwin-arm64/machine/source/build.sh
+91daa032c6de116b82b3c1e168ddc0e5a8efaf6487b1d81adad5ecd8f39ee8dd  bin/darwin-arm64/machine/source/build.sh
 ebfd169e2445a6b6625e199e528b53db2ea603b13ad6ccf388c4640d0678e155  bin/darwin-arm64/machine/source/guest.Dockerfile
 89029d4170c8a0902bc508512e6cb39257cc60f026b7bf829f6ce3a7df374d77  bin/darwin-arm64/machine/source/pipe2.c
 973ed2da0d7bf37a1753e59a9abb637ae8da33e08a11018576b3d3d56aee5642  bin/darwin-arm64/machine/source/qemu-android.Dockerfile
