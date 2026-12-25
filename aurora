@@ -454,7 +454,7 @@ cmd_ask() {
   local body proc status last=""
   # The agent runs on the instance `model`: without a skill that makes it, add
   # the one that does.
-  if [[ -z $program && -n $skills && $skills != "-" ]]; then
+  if [[ ${program:-agent} == agent && $skills != "-" ]]; then
     skills="$(api GET /v1/skills | python3 -c '
 import json, sys
 named = [s for s in sys.argv[1].split(",") if s]
@@ -686,6 +686,11 @@ if actual != expected:
   die "the run did not finish; see $dir/dist.log"
 }
 
+# outdated DIR FETCH: bin/DIR is not the release that the script FETCH gets.
+outdated() {
+  [[ "$(cat "$BIN/$1/RELEASE" 2>/dev/null)" != "$(sed -n 's/^RELEASE=//p' "$2" | tr -d '"')" ]]
+}
+
 # Keep the release pins separate from BUILD.json, which also records local builds.
 cmd_rebuild() (
   local src="" gateway="" workspace=0 machine=0 repo commit state stage
@@ -770,12 +775,11 @@ cmd_rebuild() (
     cp "$src"/aurora-dist/machine/{README.md,build.sh,aurora.mak,9pnet_port.c,pipe2.c,guest.Dockerfile,qemu-android.Dockerfile} "$stage/bin/machine/source/"
   fi
 
-  if [[ ! -f "$BIN/local-model/RELEASE" || "$(cat "$BIN/local-model/RELEASE")" != "$(sed -n 's/^RELEASE=//p' "$src/aurora-dist/localmodel/fetch.sh")" ]]; then
+  if outdated local-model "$src/aurora-dist/localmodel/fetch.sh"; then
     say "fetching the local model's engine (llama.cpp)"
     "$src/aurora-dist/localmodel/fetch.sh" mac "$stage/bin/local-model"
   fi
-
-  if [[ ! -f "$BIN/tools/RELEASE" || "$(cat "$BIN/tools/RELEASE")" != "$(sed -n 's/^RELEASE="\(.*\)"$/\1/p' "$src/aurora-dist/drivers/fzf/fetch.sh")" ]]; then
+  if outdated tools "$src/aurora-dist/drivers/fzf/fetch.sh"; then
     say "fetching the file search's fd and fzf"
     "$src/aurora-dist/drivers/fzf/fetch.sh" "$stage/bin/tools"
   fi

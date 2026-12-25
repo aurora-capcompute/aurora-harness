@@ -1,7 +1,10 @@
 """Check local integration bindings with disposable data."""
+import json
 import os
 from pathlib import Path
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -12,6 +15,12 @@ import local_skills
 
 def offered(state=None):
     return {name: skill for name, skill in local_skills.configured(state or {}) if not isinstance(skill, local_skills.Unavailable)}
+
+
+def searched(state=None):
+    """The directories the finder searches; None when it is not offered."""
+    skill = offered(state).get("fzf")
+    return skill and skill["drivers"][0]["settings"]["roots"]
 
 
 def refused(state=None):
@@ -32,8 +41,8 @@ class HostSkillsTest(unittest.TestCase):
     def test_docs_are_finder_defaults_only(self):
         docs = local_skills.ROOT / "docs"
         docs.mkdir()
-        with patch.dict(os.environ, {}, clear=True), patch.object(local_skills.runpy, "run_path", return_value={"bind": lambda roots: roots}):
-            self.assertEqual(offered(), {"fzf": [str(docs)]})
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(searched(), [str(docs)])
             self.assertEqual(offered({"fzf": {"enabled": False}}), {})
             os.environ["AURORA_GIT_REPOS"] = "."
             self.assertEqual(offered(), {})
@@ -42,24 +51,37 @@ class HostSkillsTest(unittest.TestCase):
             self.assertEqual(list(local_skills.configured({})), [])
 
     def test_file_finder_binding(self):
-        import fzf_skill
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True):
             root = str(Path(directory).resolve())
-            self.assertIsNone(fzf_skill.bind([]))
+            self.assertIsNone(searched())
             os.environ["AURORA_FZF_ROOTS"] = root
-            skill = fzf_skill.bind([])
-            driver = skill["drivers"][0]
+            driver = offered()["fzf"]["drivers"][0]
             self.assertEqual(driver["driver"], "core.fzf")
             self.assertEqual(driver["settings"], {"roots": [root]})
             find, read = driver["syscalls"]
             self.assertFalse(find["require_approval"])
             self.assertTrue(read["require_approval"])
             os.environ["AURORA_FZF_ROOTS"] = ""
-            self.assertIsNone(fzf_skill.bind([root]))
+            self.assertIsNone(searched())
             for value in ("/", "relative", root + ":"):
                 os.environ["AURORA_FZF_ROOTS"] = value
-                with self.assertRaises(ValueError):
-                    fzf_skill.bind([root])
+                self.assertIn("fzf", refused())
+
+    def test_init_keeps_earlier_roots_and_defaults_to_yes(self):
+        def answers(path, *names):
+            # No terminal: every question gets its default.
+            subprocess.run([sys.executable, "-I", str(local_skills.ROOT / "dev/init.py"), str(path), *names],
+                           stdin=subprocess.DEVNULL, capture_output=True, check=True)
+            return json.loads(path.read_text())
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp).resolve() / "repo"
+            (repo / ".git").mkdir(parents=True)
+            state = Path(tmp) / "integrations.json"
+            self.assertEqual(answers(state, "fzf"), {"fzf": {"enabled": True, "repos": []}})
+            state.write_text(json.dumps({"git": {"enabled": True, "repos": [str(repo)]}}))
+            self.assertEqual(answers(state, "fzf"), {"fzf": {"enabled": True, "repos": [str(repo)]}})
+            state.write_text(json.dumps({"fzf": {"enabled": False, "repos": [str(repo)]}}))
+            self.assertEqual(answers(state, "fzf"), {"fzf": {"enabled": False, "repos": [str(repo)]}})
 
     def test_atlassian_is_read_only_and_bound_to_the_twg_found(self):
         with patch.dict(os.environ, {"HOME": "/home/me"}, clear=True):
@@ -93,7 +115,7 @@ class HostSkillsTest(unittest.TestCase):
             repo = Path(tmp) / "repo"
             (repo / ".git").mkdir(parents=True)
             choice = {"enabled": True, "repos": [str(repo)]}
-            with patch.dict(os.environ, {}, clear=True), patch.object(local_skills.runpy, "run_path", return_value={"bind": lambda roots: roots}):
+            with patch.dict(os.environ, {}, clear=True):
                 for key in ("git", "fzf"):
-                    self.assertEqual(offered({key: choice}), {"fzf": [str(repo.resolve())]})
+                    self.assertEqual(searched({key: choice}), [str(repo.resolve())])
                 self.assertEqual(offered({"git": choice, "fzf": {"enabled": False}}), {})

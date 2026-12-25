@@ -6,7 +6,6 @@ out silently."""
 import json
 import os
 from pathlib import Path
-import runpy
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,9 +27,6 @@ def recorded():
 
 
 def finder_defaults(state):
-    # An explicit override (including an empty value) replaces all defaults.
-    if "AURORA_FZF_ROOTS" in os.environ:
-        return []
     # Earlier installations kept the finder roots under git.
     choice = state.get("fzf", state.get("git"))
     repos = os.environ.get("AURORA_GIT_REPOS")
@@ -39,13 +35,29 @@ def finder_defaults(state):
     paths = [Path(p) for p in (repos.split(os.pathsep) if repos else (choice or {}).get("repos", []))]
     if "AURORA_PROJECT_ROOTS" in os.environ:
         paths = [Path(p) for p in os.environ["AURORA_PROJECT_ROOTS"].split(os.pathsep) if p]
-    elif any(not p.is_absolute() or not (p / ".git").exists() for p in paths):
-        raise ValueError("AURORA_GIT_REPOS requires absolute paths to Git checkouts")
+    for p in paths:
+        if "AURORA_PROJECT_ROOTS" not in os.environ and not (p.is_absolute() and (p / ".git").exists()):
+            raise Unavailable(f"{p} is not the absolute path of a Git checkout")
     roots = sorted({str(p.resolve()) for p in paths})
     docs = ROOT / "docs"
     if docs.is_dir() and not docs.is_symlink():
         roots.append(str(docs))
     return roots
+
+
+def finder_skill(state):
+    """The fzf skill over its directories; None when there are none."""
+    # An explicit override (including an empty value) replaces all defaults.
+    explicit = os.environ.get("AURORA_FZF_ROOTS")
+    paths = finder_defaults(state) if explicit is None else explicit.split(os.pathsep) if explicit else []
+    if not paths:
+        return None
+    for path in map(Path, paths):
+        if not path.is_absolute() or not path.is_dir() or path.resolve() == Path("/"):
+            raise Unavailable(f"it searches absolute directories other than /, not {str(path)!r}")
+    skill = json.loads((ROOT / "skills/fzf.json.in").read_text())
+    skill["drivers"][0]["settings"].update(roots=sorted({str(Path(p).resolve()) for p in paths}))
+    return skill
 
 
 def atlassian_skill(state):
@@ -68,20 +80,13 @@ def configured(state=None):
     """Yield (name, skill) for each integration set up and working here, and
     (name, Unavailable) for one set up that cannot work."""
     state = recorded() if state is None else state
-    try:
-        roots = finder_defaults(state)
-        if roots or os.environ.get("AURORA_FZF_ROOTS"):
-            finder = runpy.run_path(str(ROOT / "dev/fzf_skill.py"))["bind"](roots)
-            if finder:
-                yield "fzf", finder
-    except ValueError as why:
-        yield "fzf", Unavailable(str(why))
-    try:
-        skill = atlassian_skill(state)
+    for name, build in (("fzf", finder_skill), ("atlassian", atlassian_skill)):
+        try:
+            skill = build(state)
+        except Unavailable as why:
+            skill = why
         if skill:
-            yield "atlassian", skill
-    except Unavailable as why:
-        yield "atlassian", why
+            yield name, skill
 
 
 def workspace_skill():

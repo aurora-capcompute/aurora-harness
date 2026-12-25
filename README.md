@@ -354,8 +354,8 @@ unasked; the four that spend your organization's Rovo credits (`search`,
 `owners`, `jira-context`, `page-context`) ask each time.
 
 An enabled integration is offered as an opt-in skill, which the skill loader
-adds when a task needs it, and only while its own check passes at start; `up`
-says why one is left out.
+adds when a task needs it. One that cannot work here is left out at start, and
+`up` says why.
 Environment variables still override for scripted setups:
 
 | Skill | Setting | Access |
