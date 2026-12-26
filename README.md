@@ -473,7 +473,7 @@ snapshot of what can be acted on, clicks, fills and types; each element is
 outlined before it acts. When a page needs you (a sign-in, a captcha, a
 payment), it hands the browser over: you do it, then answer its question in
 the UI or Slack, with a note if you like, and it goes on. It clicks, fills and
-types without asking, and asks you (`gate`) before buying, sending or deleting
+types without asking, and asks you (`sys.gate`) before buying, sending or deleting
 anything in your name. It needs Firefox (`brew install --cask firefox`), found where it
 installs or at `$AURORA_FIREFOX`.
 
