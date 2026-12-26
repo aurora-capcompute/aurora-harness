@@ -1,0 +1,33 @@
+{
+  "description": "A stronger model to consult on a hard, risky or unsure step (deepseek-v4-pro)",
+  "instructions": "Ask a stronger model with consult__chat when a step is hard, risky or you are unsure: a plan, a diagnosis, a decision, code to check, an answer before you give it. What you ask, and how often, is your call. It sees only the messages you send: include the question, what you know, what you tried and the exact text or code it must judge, and leave out credentials and what it does not need. Send a messages array, with a system message only when it helps. To ask again, send the earlier messages and its reply with your new question. Weigh its advice and act on it yourself: it calls no tools, and the person does not see it. It is slower and costs more than you, so never ask it what a tool can settle or what you know already. If a call fails for a passing reason, try again once.",
+  "drivers": [
+    {
+      "name": "consult",
+      "driver": "core.openaiApi",
+      "version": "1.11",
+      "rerun_unfinished": true,
+      "settings": {
+        "base_url": "https://api.deepseek.com/beta",
+        "strict_tools": true,
+        "supports_thinking": true,
+        "api_key": {
+          "secret": "LLM_KEY"
+        },
+        "default_model": "deepseek-v4-pro",
+        "provider": "deepseek",
+        "protocol": "responses",
+        "allowed_models": [
+          "deepseek-v4-pro"
+        ]
+      },
+      "syscalls": [
+        {
+          "name": "chat",
+          "labels": [],
+          "taints": []
+        }
+      ]
+    }
+  ]
+}

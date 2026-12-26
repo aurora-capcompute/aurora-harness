@@ -17,9 +17,11 @@ It answers the agent deterministically from the last user message:
   - contains "page" or "table": saves an artifact (artifacts__save): an HTML
                          page "demo page", or a CSV "demo table", which saying it
                          again saves as a new version, and answers with its link
-  - contains "advice":   asks the stronger model (model__ask), then answers with what
-                         it said; as the one asked (its prompt ends with the agent's
-                         question), it answers how many messages it read
+  - contains "advice":   consults the stronger model (consult__chat), then answers with
+                         what it said; as the one asked (it is offered no tools), it
+                         answers how many messages it read
+  - contains "gate":     asks the person first (sys_gate), then answers with what they said
+  - contains "finding":  reports a finding (sys_log), reads the ledger's index, then answers
   - contains "diagram":  answers with a Mermaid flowchart (labels with <br/>, as
                          models write them), for checking that diagrams draw
   - contains "slow":     waits 20 seconds before each reply, for a run that is busy
@@ -97,12 +99,11 @@ def reply(body):
                 str(m.get("content", "")).startswith(("Note from the host:", "[Host reminder]")))]
     user = next((m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), "")
     text = str(user).lower()
-    # Handle advice before the bounded transcript can trigger another mode.
-    if "The agent asks you:" in str(user):
-        return {"role": "assistant", "content": "Advisor: I read %d messages; check the plan twice." % str(user).count("\n### ")}
+    if body.get("model") == "deepseek-v4-pro" and not body.get("tools"):
+        return {"role": "assistant", "content": "Advisor: I read %d messages; check the plan twice." % len(messages)}
     if text == "check the session memory.":
         tools = {t["function"]["name"] for t in body.get("tools", [])}
-        required = {"memory__read", "memory__put", "compute__run", "compute__publish", "artifacts__save"}
+        required = {"memory__read", "memory__put", "sys_compute__run", "sys_compute__publish", "sys_gate", "artifacts__save"}
         if ("aurora_cache" in body or not required <= tools or
                 any(t.startswith("journal__") for t in tools)):
             return {"role": "assistant", "content": "Unexpected model request."}
@@ -126,8 +127,20 @@ def reply(body):
     if "advice" in text:
         last = messages[-1] if messages else {}
         if last.get("role") != "tool":
-            return call("model__ask", {"question": "Is my plan sound?", "model": "deepseek-v4-pro"})
+            return call("consult__chat", {"messages": [{"role": "user", "content": "Is my plan sound?"}], "model": "deepseek-v4-pro"})
         return {"role": "assistant", "reasoning_content": "The advisor answered.", "content": "The advisor said: " + str(last.get("content"))[:300]}
+    if "gate" in text:
+        last = messages[-1] if messages else {}
+        if last.get("role") != "tool":
+            return call("sys_gate", {"message": "Send the letter?"})
+        return {"role": "assistant", "content": "The person answered: " + str(last.get("content"))[:300]}
+    if "finding" in text:
+        last = messages[-1] if messages else {}
+        if last.get("role") != "tool":
+            return call("sys_log", {"kind": "finding", "message": "The first check ruled out the cache. Next: the ledger."})
+        if last.get("name") == "sys_log":
+            return call("memory__read", {"path": "/memory/ledger/index.jsonl"})
+        return {"role": "assistant", "content": "The ledger settled it."}
     if "page" in text or "table" in text:
         return artifact(text, messages)
     if "skill" in text:

@@ -253,7 +253,7 @@ start_dist() { # DATA SKILLS LOG PIDFILE [extra flags…]
   mkdir -p "$data" "$(dirname "$log")" "$(dirname "$pidfile")"
   # Only nohup is backgrounded, so $! is the server's own pid.
   (cd "$data" || exit 1
-   # The compute and workspace skills run in this machine.
+   # sys.compute and the workspace skill run in this machine.
    export AURORA_MACHINE_DIR="$BIN/machine"
    # The file search's fd and fzf.
    export AURORA_TOOLS_DIR="$BIN/tools"
@@ -652,7 +652,7 @@ PYTHON
   # The Unix socket must not offer local UI grants.
   api GET /v1/skills | python3 -c '
 import json, sys
-if {"workspace", "compute"}.intersection(s["name"] for s in json.load(sys.stdin)):
+if "workspace" in (s["name"] for s in json.load(sys.stdin)):
     sys.exit("local UI skills exposed on socket")'
   curl -q --noproxy '*' -fsS "http://127.0.0.1:$ui_port/v1/skills" | python3 -c '
 import json, sys
@@ -661,8 +661,6 @@ for skill in skills:
     error = skill.get("error") or skill.get("invalid")
     if error:
         sys.exit(skill["name"] + ": " + error)
-if not any(s["name"] == "compute" and not s.get("opt_in") for s in skills):
-    sys.exit("missing base compute grant")
 expected = {"workspace", "model-local", "tools-local", "fzf", "atlassian"}
 actual = {s["name"] for s in skills if s.get("opt_in")}
 if actual != expected:
