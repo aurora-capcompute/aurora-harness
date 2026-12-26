@@ -1,10 +1,10 @@
 {
-  "description": "Day to day: the model, a stronger one to consult, clear writing, files for the person, the web, and the skill loader and writer. The loader adds the rest when a task needs it, without asking: the investigation method for investigations and precise answers, and browser, your documents, code collaboration, the host integrations.",
+  "description": "Day to day: the model, a stronger one to consult, clear writing, notes of the work, the web, and the skill loader and writer. The loader adds the rest when a task needs it, without asking: the investigation method for investigations and precise answers, and browser, your documents, code collaboration, the host integrations.",
   "skills": [
     "model",
     "consult",
     "writing",
-    "artifacts",
+    "notes",
     "web",
     "skill-loader",
     "skill-writer"

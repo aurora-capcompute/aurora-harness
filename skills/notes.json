@@ -1,0 +1,16 @@
+{
+  "description": "Notes of this session in one file, notes.md: decisions, open questions and next checks that must outlive a long run.",
+  "instructions": "Keep notes for work of many steps, work that goes on later, or rules the person set for it. Write what a later run needs and cannot read quickly elsewhere: the goal and its limits, decisions with their reasons, open questions, the next check, and the files that hold the evidence, such as /memory/calls/12-result.json. Add a line with notes__append. Read the notes with notes__get when you come back to the work. When they grow long or something in them is no longer true, write them anew with notes__set: earlier versions stay. Keep what the person asked for in their words. Leave out credentials, raw output and what the conversation already says plainly.",
+  "drivers": [
+    {
+      "name": "notes",
+      "driver": "core.memory",
+      "version": "1.0",
+      "syscalls": [
+        {"name": "get", "fixed": {"pointer": "notes.md"}},
+        {"name": "append", "fixed": {"pointer": "notes.md"}},
+        {"name": "set", "fixed": {"metadata": {"name": "notes.md"}}}
+      ]
+    }
+  ]
+}

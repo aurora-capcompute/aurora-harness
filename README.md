@@ -134,8 +134,8 @@ A process runs with skills: each makes some driver instances (`"drivers":
 [{"name", "driver", "version", "settings", "syscalls"}]`: `web` is an instance
 of `core.internet`) and tells the model how to use them; the model's tools are
 named after the instances (`web__GET`). Memory is not a skill: every process has it, as the system
-call `sys.memory`, and the model reads and writes it with `memory__read` and
-`memory__put`. Two more are always there. `sys.gate` asks you before an act that
+call `sys.memory`, and the model reads and writes its files with `memory__get`,
+`memory__set`, `memory__append` and `memory__mark`. Two more are always there. `sys.gate` asks you before an act that
 cannot be undone and is done in your name, or when a choice is yours.
 `sys.compute` is an offline shell for the session's files
 ([below](#work-with-session-files)). When to use them, and when to report
@@ -143,7 +143,7 @@ progress and what is left to check, is in the agent's own instructions.
 
 **The base bundle.** A process that names no skills starts with the `base`
 profile (`skills/profiles/base.json`): `model`, `consult`, `writing`,
-`artifacts`, `web`, `skill-loader` and `skill-writer`. Everything else
+`notes`, `web`, `skill-loader` and `skill-writer`. Everything else
 is installed and the skill loader adds it when a task needs it, without asking
 you: the investigation method (`investigation`)
 when you ask for an investigation or a precise, verified answer; `browser`,
@@ -155,8 +155,7 @@ takes precedence, and an explicit skill list always does.
 
 **What asks first.** The skill loader adds installed skills, and the browser
 clicks and types, without a prompt. Aurora asks before opening a project
-folder, building an image, publishing workbench files, streaming downloads or
-saving a shared lesson. The agent sees everything in its own session. To make a
+folder, building an image or saving a shared lesson. The agent sees everything in its own session. To make a
 skill stricter, add `"require_approval": true` to a syscall in
 **Admin → Skills**.
 
@@ -179,7 +178,7 @@ results and of what the model is sent.
 | `consult` | a stronger model to ask on a hard step (`consult__chat`, `deepseek-v4-pro`). It is a second instance of the model driver, and sees only what the agent sends it. Give its syscall labels, or an approval, as you would any other |
 | `web` | `GET` and `HEAD` on public pages and APIs |
 | `browser` | a real Firefox in a window: pages, snapshots, clicks, fields and keys; it hands the browser to you to sign in ([The browser](#the-browser)) |
-| `artifacts` | Save a file for the user. Use `sys.compute` to inspect or transform existing files. |
+| `notes` | One file of the session, `notes.md`, for decisions, open questions and next checks (`notes__get`, `notes__append`, `notes__set`). It is the memory driver with the file's name fixed: copy it to keep another file of your own |
 | `visualization` | On-demand guidance for diagrams and charts. Grants no tools. |
 | `docs` | Search and read your documents, and save a shared lesson with your approval. |
 | `skill-loader` | list skills and add or remove them for the session, without asking |
@@ -194,18 +193,28 @@ active. Include the loader alongside `skill-writer` for proposal activation.
 
 ### Work with session files
 
-Every process reads its session's memory with `memory__read`, one file at a
-time, and keeps notes with `memory__put`. The files are those its revision
-sees: conversation turns, the ledger of calls and their results, notes,
-findings, abort messages, artifacts and the outline.
+Every session has its files: what each call returned, what you attached, and
+what the agent and its commands wrote. The agent sees them as one directory:
 
-Use `memory__read` on `/memory/ledger/index.jsonl`,
-`/memory/conversation/index.jsonl`, or `/memory/findings/current.jsonl`.
-Open the original `/memory/ledger/<id>/result.json` to verify evidence.
-A JSON pointer selects a field. Follow `coverage.next` for partial reads.
-Use JSON pointers only on ledger results. For an attachment, look up its
-exact ref in `/memory/versions/artifacts.jsonl`. The latest version under
-`/memory/artifacts/` may have changed since the message was sent.
+| File | What it holds |
+| --- | --- |
+| `/memory/conversation.md` | the whole conversation with every call, also what the model's context no longer holds |
+| `/memory/outline.json` | what you kept in the outline: chapters, bookmarks, notes and the artifacts |
+| `/memory/log.jsonl` | the session's log, for the commands of `sys.compute` only |
+| `/memory/calls/12-result.json` | what call 12 returned; `12-input.json` is what it was asked, and `12-body.html` a page or a download |
+| `/memory/report.md` | a file with a name of its own: yours, the agent's or a command's |
+
+A name always means its newest version, and earlier versions stay. The model
+gets a small result whole, and of a large one the start and the file's name. It
+reads the part that it needs with `memory__get`, or searches the file with a
+command. A link in an answer, `[the report](artifact:report.md)`, shows the
+version of that time.
+
+**Artifacts** are the files made for you: a report, a page, a table, a diagram,
+a picture. The agent marks what it made for you, and you can mark any file, or
+take the mark off, in **Outline**, which lists the marked ones under
+**Artifacts** and the others under **Files**, each beside the message it came
+from. Marking changes nothing else, so nobody is asked.
 
 In **History**, expand **Prompt cache by process and revision**. Each call
 counts once on the branch where it ran. Read rates use only input tokens
@@ -217,18 +226,15 @@ Each process starts its own context.
 Every process has **`sys.compute`**. It runs in the same kind
 of machine as **workspace**, a separate one without host projects or network access.
 
-1. Search the read-only view of the session's memory with `rg` or `jq`. The
-   latest files live under `/memory/artifacts`. Browse all versions at
-   `/memory/versions/artifacts/io/<id>/<name>`.
-2. Write temporary output to `/work`. Ask for `sys_compute__publish` with
-   `source=/work/report.md` and `destination=/memory/artifacts/report.md`.
-   Approve the copy to keep it. Use `/memory/notes/summary.md` for a text note.
-   Temporary files can disappear on rollback, expiry, restart or process exit.
+1. The session's files are under `/memory`, read-only, for `rg`, `jq`, `python3`
+   and the rest. Files with a label that the grant does not take are not there.
+2. What a command writes to `$OUT` becomes a file of the session under the same
+   name: `$OUT/report.md` is `/memory/report.md` for every command after it.
+   Nothing asks. Files elsewhere, such as in `/work`, can disappear on rollback,
+   expiry, restart or the end of the process.
 
-For a direct copy use `/memory/ledger/<id>/result.json` as the source.
-The History screen also lets you copy the ledger key, download JSON or save
-a result as an artifact. Results over 16 MiB are downloadable files. A web GET with `save_as` downloads a complete
-HTTP 200 body to an artifact after approval. The bundled web skill cannot upload.
+The History screen also lets you copy the file name of a result, download it or
+save it as an artifact.
 
 ### Offline shell in local chat
 
@@ -557,12 +563,20 @@ The host integrations are offered only when each one's own check passes at
 start, such as real checkouts in `AURORA_GIT_REPOS`; `up` says why one is
 left out.
 
-The next release drops the skills `gate`, `compute` and `progress`: they are part of
-every process now, as `sys.gate` (the tool `sys_gate`), `sys.compute`
-(`sys_compute__run`, `sys_compute__publish`) and the agent's instructions. A
-profile of yours that names them goes on without them. The model driver is 1.11,
-without `ask` and `responses`: the `consult` skill asks another model with
-`chat`, so add `consult` to a profile that should consult. These skills need the
+The next release drops the skills `gate`, `compute`, `progress` and `artifacts`:
+they are part of every process now, as `sys.gate` (the tool `sys_gate`),
+`sys.compute` (`sys_compute__run`), the agent's instructions and the session's
+files. A profile of yours that names them goes on without them. The model driver
+is without `ask` and `responses`: the `consult` skill asks another model with
+`chat`, so add `consult` to a profile that should consult.
+
+Calls pass files by name in that release, so the drivers' versions change:
+`core.internet` and `core.workspace` are 3.0, `core.openaiApi` is 2.0, and
+`core.artifacts` and `core.scratch` give way to `core.memory` 1.0. In a skill of
+yours write the new version, take out `max_stream_bytes`, `stream_timeout_ms`,
+`save_as` and the operation `publish`, and give `stt` and `describe` a `file`
+instead of a `ref`. The journal's format changes too, and sessions of an earlier
+release do not open: export what you want to keep first. These skills need the
 binaries and the agent of the same release: after you check out sources, run
 `./aurora rebuild`.
 

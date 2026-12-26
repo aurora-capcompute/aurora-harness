@@ -623,7 +623,7 @@ PYTHON
   for file in "$ROOT"/skills/*.json; do [[ $(basename "$file") == model.json ]] || ln -s "$file" "$skills_dir/"; done
   ln -s "$ROOT/skills/profiles" "$skills_dir/"
   cat > "$skills_dir/model.json" <<EOF
-{"description":"the fake model","instructions":"","drivers":[{"name":"model","driver":"core.openaiApi","version":"1.0","hidden":true,
+{"description":"the fake model","instructions":"","drivers":[{"name":"model","driver":"core.openaiApi","version":"2.0","hidden":true,
  "settings":{"base_url":"http://127.0.0.1:$port/v1","allow_insecure_http":true,"api_key":{"secret":"LLM_KEY"},
  "default_model":"deepseek-fake","provider":"deepseek"},"syscalls":[{"name":"chat"}]}]}
 EOF

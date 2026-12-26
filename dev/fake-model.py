@@ -3,9 +3,9 @@
     python3 -I dev/fake-model.py [port]      # default 18999
 
 It answers the agent deterministically from the last user message:
-  - "Check the session memory.": verifies the default tools and reads the ledger's index
+  - "Check the session memory.": verifies the default tools and reads the conversation
   - contains "tool":     reasoning + a web GET of https://example.com/ and a
-                         memory__read, then (after the tool results) a Markdown answer
+                         memory__get, then (after the tool results) a Markdown answer
   - contains "approval": the same, but GET https://example.org/ (grant it with
                          require_approval to exercise the approval flow)
   - contains "abort":    opens a section (sys_begin), fetches https://example.com/,
@@ -14,14 +14,14 @@ It answers the agent deterministically from the last user message:
   - contains "skill":    proposes a skill (writer__propose) that reads
                          example.org, asks to use it (skills__request_skills),
                          and once allowed answers with the tools it has
-  - contains "page" or "table": saves an artifact (artifacts__save): an HTML
-                         page "demo page", or a CSV "demo table", which saying it
-                         again saves as a new version, and answers with its link
+  - contains "page" or "table": writes an artifact (memory__set): an HTML
+                         page demo-page.html, or a CSV demo-table.csv, which saying
+                         it again writes as a new version, and answers with its link
   - contains "advice":   consults the stronger model (consult__chat), then answers with
                          what it said; as the one asked (it is offered no tools), it
                          answers how many messages it read
   - contains "gate":     asks the person first (sys_gate), then answers with what they said
-  - contains "finding":  reports a finding (sys_log), reads the ledger's index, then answers
+  - contains "notes":    adds a line to the session's notes (notes__append), then answers
   - contains "diagram":  answers with a Mermaid flowchart (labels with <br/>, as
                          models write them), for checking that diagrams draw
   - contains "slow":     waits 20 seconds before each reply, for a run that is busy
@@ -74,22 +74,16 @@ button { font: inherit; padding: 8px 18px; border-radius: 8px; border: 0; cursor
 
 def artifact(text, messages):
     last = messages[-1] if messages else {}
+    name = "demo-table.csv" if "table" in text else "demo-page.html"
     if last.get("role") != "tool":
-        if "table" in text:
-            return call("artifacts__save", {"name": "demo table", "type": "csv",
-                                                 "content": 'city,people,note\nTbilisi,1200000,"capital, on the Kura"\nBatumi,170000,sea\n'})
-        return call("artifacts__save", {"name": "demo page", "type": "html", "content": PAGE % text[-60:].replace("<", "&lt;")})
-    try:
-        content = json.loads(last.get("content") or "{}").get("content", {})
-        ref = content.get("ref") or content.get("value", {}).get("ref", "")
-        version = content.get("version") or content.get("value", {}).get("version", 0)
-    except (ValueError, AttributeError):
-        ref, version = "", 0
-    if not ref:
-        return {"role": "assistant", "content": "The file was not saved: " + str(last.get("content"))[:300]}
+        value = 'city,people,note\nTbilisi,1200000,"capital, on the Kura"\nBatumi,170000,sea\n' if "table" in text \
+            else PAGE % text[-60:].replace("<", "&lt;")
+        return call("memory__set", {"value": value, "metadata": {"name": name, "artifact": True}})
+    if json.loads(last.get("content") or "{}").get("status") != "result":
+        return {"role": "assistant", "content": "The file was not written: " + str(last.get("content"))[:300]}
     title = "Demo table" if "table" in text else "Demo page"
-    return {"role": "assistant", "reasoning_content": "Saved; linking it.",
-            "content": "Here it is, version %s:\n\n[%s](artifact:%s)\n\nOpen it to see it full size." % (version, title, ref)}
+    return {"role": "assistant", "reasoning_content": "Written; linking it.",
+            "content": "Here it is:\n\n[%s](artifact:%s)\n\nOpen it to see it full size." % (title, name)}
 
 
 def reply(body):
@@ -103,20 +97,18 @@ def reply(body):
         return {"role": "assistant", "content": "Advisor: I read %d messages; check the plan twice." % len(messages)}
     if text == "check the session memory.":
         tools = {t["function"]["name"] for t in body.get("tools", [])}
-        required = {"memory__read", "memory__put", "sys_compute__run", "sys_compute__publish", "sys_gate", "artifacts__save"}
-        if ("aurora_cache" in body or not required <= tools or
-                any(t.startswith("journal__") for t in tools)):
-            return {"role": "assistant", "content": "Unexpected model request."}
+        required = {"memory__get", "memory__set", "memory__append", "memory__mark", "sys_compute__run", "sys_gate", "notes__append"}
+        if "aurora_cache" in body or not required <= tools:
+            return {"role": "assistant", "content": "Unexpected model request. Missing: " + ", ".join(sorted(required - tools))}
         if messages[-1]["role"] != "tool":
-            return call("memory__read", {"path": "/memory/conversation/index.jsonl"})
-        ok = '"status":"result"' in messages[-1]["content"].replace(" ", "")
+            return call("memory__get", {"pointer": "conversation.md"})
+        ok = "Check the session memory." in messages[-1]["content"]
         return {"role": "assistant", "content": "Memory checked." if ok else "Memory unavailable."}
     if "abort" in text:
         last = messages[-1] if messages else {}
         tool = last.get("name") if last.get("role") == "tool" else None
         if tool is None:
-            journal = any(t["function"]["name"] == "record_finding" for t in body.get("tools", []))
-            return call("sys_begin", {"summary": "Check the page.", "evidence": []} if journal else {})
+            return call("sys_begin", {})
         if tool == "sys_begin":
             return call("web__GET", {"url": "https://example.com/"})
         if ABORTS["count"] < 2:
@@ -134,13 +126,11 @@ def reply(body):
         if last.get("role") != "tool":
             return call("sys_gate", {"message": "Send the letter?"})
         return {"role": "assistant", "content": "The person answered: " + str(last.get("content"))[:300]}
-    if "finding" in text:
+    if "notes" in text:
         last = messages[-1] if messages else {}
         if last.get("role") != "tool":
-            return call("sys_log", {"kind": "finding", "message": "The first check ruled out the cache. Next: the ledger."})
-        if last.get("name") == "sys_log":
-            return call("memory__read", {"path": "/memory/ledger/index.jsonl"})
-        return {"role": "assistant", "content": "The ledger settled it."}
+            return call("notes__append", {"value": "The first check ruled out the cache.\n"})
+        return {"role": "assistant", "content": "It is in the notes."}
     if "page" in text or "table" in text:
         return artifact(text, messages)
     if "skill" in text:
@@ -150,7 +140,7 @@ def reply(body):
             return call("writer__propose", {
                 "name": "example-org", "description": "Read example.org",
                 "instructions": "GET https://example.org/ for the page.",
-                "drivers": [{"name": "example", "driver": "core.internet", "version": "2.0", "syscalls": [{"name": "GET", "domains": [{"domain": "example.org"}]}]}]})
+                "drivers": [{"name": "example", "driver": "core.internet", "version": "3.0", "syscalls": [{"name": "GET", "domains": [{"domain": "example.org"}]}]}]})
         if last.get("name") == "writer__propose":
             # Use the exact version returned by the approved proposal.
             try:
@@ -169,11 +159,11 @@ def reply(body):
         return {"role": "assistant", "reasoning_content": "The tools answered; I can write the answer.", "content": ANSWER}
     if "tool" in text or "approval" in text:
         url = "https://example.org/" if "approval" in text else "https://example.com/"
-        return {"role": "assistant", "reasoning_content": "I should fetch " + url + " and check my scratch memory.",
+        return {"role": "assistant", "reasoning_content": "I should fetch " + url + " and look at the conversation.",
                 "content": "Let me look that up.",
                 "tool_calls": [
                     {"id": "call_1", "type": "function", "function": {"name": "web__GET", "arguments": json.dumps({"url": url})}},
-                    {"id": "call_2", "type": "function", "function": {"name": "memory__read", "arguments": json.dumps({"path": "/memory/ledger/index.jsonl"})}}]}
+                    {"id": "call_2", "type": "function", "function": {"name": "memory__get", "arguments": json.dumps({"pointer": "conversation.md"})}}]}
     if "diagram" in text:
         return {"role": "assistant", "reasoning_content": "A diagram answers this.",
                 "content": "Here is the diagram:\n\n```mermaid\nflowchart TD\n  A[\"Edward III<br/>1327–1377\"] --> B[Edward, the Black Prince]\n"
