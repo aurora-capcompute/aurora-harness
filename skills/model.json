@@ -5,7 +5,7 @@
     {
       "name": "model",
       "driver": "core.openaiApi",
-      "version": "2.1",
+      "version": "2.2",
       "rerun_unfinished": true,
       "settings": {
         "base_url": "https://api.deepseek.com/beta",

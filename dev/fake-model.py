@@ -140,7 +140,7 @@ def reply(body):
             return call("writer__propose", {
                 "name": "example-org", "description": "Read example.org",
                 "instructions": "GET https://example.org/ for the page.",
-                "drivers": [{"name": "example", "driver": "core.internet", "version": "3.1", "syscalls": [{"name": "GET", "domains": [{"domain": "example.org"}]}]}]})
+                "drivers": [{"name": "example", "driver": "core.internet", "version": "3.2", "syscalls": [{"name": "GET", "domains": [{"domain": "example.org"}]}]}]})
         if last.get("name") == "writer__propose":
             # Use the exact version returned by the approved proposal.
             try:

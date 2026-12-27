@@ -193,21 +193,22 @@ active. Include the loader alongside `skill-writer` for proposal activation.
 
 ### Work with session files
 
-Every session has its files: what each call returned, what you attached, and
-what the agent and its commands wrote. The agent sees them as one directory:
+Every session has its files: what you attached, and what the agent and its
+commands wrote. The agent sees them as one directory:
 
 | File | What it holds |
 | --- | --- |
 | `/memory/conversation.md` | the whole conversation with every call, also what the model's context no longer holds |
 | `/memory/outline.json` | what you kept in the outline: chapters, bookmarks, notes and the artifacts |
-| `/memory/calls/12-result.json` | what call 12 returned; `12-input.json` is what it was asked, and `12-body.html` a page or a download |
 | `/memory/report.md` | a file with a name of its own: yours, the agent's or a command's |
 
 A name always means its newest version, and earlier versions stay. Every value
 also has a pointer, such as `bq7x2mk4a:9400:137`, which always leads to the same
 bytes. The model gets the pointers of what each call took and returned, and with
-them a small result whole, or the start of a large one. It
-reads the part that it needs with `memory__get`, or searches the file with a
+them a small result whole, or the start of a large one. What a call returned, and
+a page or a download, has no name and is not in the list: its pointer opens it, as
+`/memory/bq7x2mk4a:9400:137`, and `conversation.md` has the pointers of old ones. The
+model reads the part that it needs with `memory__get`, or searches the file with a
 command. A link in an answer, `[the report](artifact:report.md)`, shows the
 version of that time.
 
