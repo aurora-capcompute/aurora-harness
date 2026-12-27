@@ -200,12 +200,13 @@ what the agent and its commands wrote. The agent sees them as one directory:
 | --- | --- |
 | `/memory/conversation.md` | the whole conversation with every call, also what the model's context no longer holds |
 | `/memory/outline.json` | what you kept in the outline: chapters, bookmarks, notes and the artifacts |
-| `/memory/log.jsonl` | the session's log, for the commands of `sys.compute` only |
 | `/memory/calls/12-result.json` | what call 12 returned; `12-input.json` is what it was asked, and `12-body.html` a page or a download |
 | `/memory/report.md` | a file with a name of its own: yours, the agent's or a command's |
 
-A name always means its newest version, and earlier versions stay. The model
-gets a small result whole, and of a large one the start and the file's name. It
+A name always means its newest version, and earlier versions stay. Every value
+also has a pointer, such as `bq7x2mk4a:9400:137`, which always leads to the same
+bytes. The model gets the pointers of what each call took and returned, and with
+them a small result whole, or the start of a large one. It
 reads the part that it needs with `memory__get`, or searches the file with a
 command. A link in an answer, `[the report](artifact:report.md)`, shows the
 version of that time.
@@ -227,7 +228,7 @@ Every process has **`sys.compute`**. It runs in the same kind
 of machine as **workspace**, a separate one without host projects or network access.
 
 1. The session's files are under `/memory`, read-only, for `rg`, `jq`, `python3`
-   and the rest. Files with a label that the grant does not take are not there.
+   and the rest. Files with a label that the grant does not take are not there. A pointer opens too: `/memory/bq7x2mk4a:9400:137`.
 2. What a command writes to `$OUT` becomes a file of the session under the same
    name: `$OUT/report.md` is `/memory/report.md` for every command after it.
    Nothing asks. Files elsewhere, such as in `/work`, can disappear on rollback,

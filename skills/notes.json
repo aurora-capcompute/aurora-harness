@@ -5,7 +5,7 @@
     {
       "name": "notes",
       "driver": "core.memory",
-      "version": "1.0",
+      "version": "1.1",
       "syscalls": [
         {"name": "get", "fixed": {"pointer": "notes.md"}},
         {"name": "append", "fixed": {"pointer": "notes.md"}},

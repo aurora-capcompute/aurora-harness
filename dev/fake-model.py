@@ -140,12 +140,12 @@ def reply(body):
             return call("writer__propose", {
                 "name": "example-org", "description": "Read example.org",
                 "instructions": "GET https://example.org/ for the page.",
-                "drivers": [{"name": "example", "driver": "core.internet", "version": "3.0", "syscalls": [{"name": "GET", "domains": [{"domain": "example.org"}]}]}]})
+                "drivers": [{"name": "example", "driver": "core.internet", "version": "3.1", "syscalls": [{"name": "GET", "domains": [{"domain": "example.org"}]}]}]})
         if last.get("name") == "writer__propose":
             # Use the exact version returned by the approved proposal.
             try:
-                content = json.loads(last.get("content") or "{}").get("content", {})
-                proposal = content if content.get("name") else content.get("value", {})
+                value = json.loads(last.get("content") or "{}").get("value", {})
+                proposal = value if value.get("name") else value.get("value", {})
                 name, revision = proposal.get("name"), proposal.get("revision")
             except (ValueError, AttributeError):
                 name = ""
