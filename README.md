@@ -231,7 +231,8 @@ Every process has **`sys.compute`**. It runs in the same kind
 of machine as **workspace**, a separate one without host projects or network access.
 
 1. The session's files are under `/memory`, read-only, for `rg`, `jq`, `python3`
-   and the rest. A pointer opens too: `/memory/bq7x2mk4a:9400:137`.
+   and the rest. A pointer opens too: `/memory/bq7x2mk4a:9400:137`. A command
+   has the labels of all of them, whether it opened them or not.
 2. What a command writes to `$OUT` becomes a file of the session under the same
    name: `$OUT/report.md` is `/memory/report.md` for every command after it.
    Nothing asks. Files elsewhere, such as in `/work`, can disappear on rollback,
