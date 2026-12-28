@@ -425,6 +425,12 @@ calling. Keep the instance's name `model`: it is the one the agent runs on.
 **Documents:** Markdown files in `docs/` are what the `docs` skill searches.
 Lessons the agent saves (with your approval) go to `docs/lessons/`.
 
+**Calls that take long:** a call to the web, an MCP server, a command, a
+workspace or another model that takes more than 10 seconds goes on by itself.
+The agent does other work or waits, and you can write to it or stop the call.
+To make the agent wait for every call of a driver, set `"async": false` on it in
+its skill, or clear **async** in Admin.
+
 **Restarts and worlds:** everything a run depends on (Aurora's binaries, the
 programs, the skills, the secrets by fingerprint) is its *world*. A restart
 that changes any of it is a new world: a run that had not finished goes on in
