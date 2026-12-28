@@ -14,7 +14,7 @@ It answers the agent deterministically from the last user message:
   - contains "skill":    proposes a skill (writer__propose) that reads
                          example.org, asks to use it (skills__request_skills),
                          and once allowed answers with the tools it has
-  - contains "page" or "table": writes an artifact (memory__set): an HTML
+  - contains "page" or "table": writes a file (memory__set): an HTML
                          page demo-page.html, or a CSV demo-table.csv, which saying
                          it again writes as a new version, and answers with its link
   - contains "advice":   consults the stronger model (consult__chat), then answers with
@@ -78,7 +78,7 @@ def artifact(text, messages):
     if last.get("role") != "tool":
         value = 'city,people,note\nTbilisi,1200000,"capital, on the Kura"\nBatumi,170000,sea\n' if "table" in text \
             else PAGE % text[-60:].replace("<", "&lt;")
-        return call("memory__set", {"value": value, "metadata": {"name": name, "artifact": True}})
+        return call("memory__set", {"value": value, "metadata": {"name": name}})
     if json.loads(last.get("content") or "{}").get("status") != "result":
         return {"role": "assistant", "content": "The file was not written: " + str(last.get("content"))[:300]}
     title = "Demo table" if "table" in text else "Demo page"
@@ -97,7 +97,7 @@ def reply(body):
         return {"role": "assistant", "content": "Advisor: I read %d messages; check the plan twice." % len(messages)}
     if text == "check the session memory.":
         tools = {t["function"]["name"] for t in body.get("tools", [])}
-        required = {"memory__get", "memory__set", "memory__append", "memory__mark", "sys_compute__run", "sys_gate", "notes__append"}
+        required = {"memory__get", "memory__set", "memory__append", "memory__batch_get", "memory__batch_set", "sys_compute__run", "sys_gate", "notes__append"}
         if "aurora_cache" in body or not required <= tools:
             return {"role": "assistant", "content": "Unexpected model request. Missing: " + ", ".join(sorted(required - tools))}
         if messages[-1]["role"] != "tool":

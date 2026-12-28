@@ -135,7 +135,8 @@ A process runs with skills: each makes some driver instances (`"drivers":
 of `core.internet`) and tells the model how to use them; the model's tools are
 named after the instances (`web__GET`). Memory is not a skill: every process has it, as the system
 call `sys.memory`, and the model reads and writes its files with `memory__get`,
-`memory__set`, `memory__append` and `memory__mark`. Two more are always there. `sys.gate` asks you before an act that
+`memory__set` and `memory__append`, and several at once with `memory__batch_get`
+and `memory__batch_set`. Two more are always there. `sys.gate` asks you before an act that
 cannot be undone and is done in your name, or when a choice is yours.
 `sys.compute` is an offline shell for the session's files
 ([below](#work-with-session-files)). When to use them, and when to report
@@ -201,7 +202,7 @@ commands wrote. The agent sees them as one directory:
 | File | What it holds |
 | --- | --- |
 | `/memory/conversation.md` | the whole conversation with every call, also what the model's context no longer holds |
-| `/memory/outline.json` | what you kept in the outline: chapters, bookmarks, notes and the artifacts |
+| `/memory/outline.json` | what you kept in the outline: chapters, bookmarks, notes, files and links |
 | `/memory/report.md` | a file with a name of its own: yours, the agent's or a command's |
 
 A name always means its newest version, and earlier versions stay. Every value
@@ -214,11 +215,10 @@ model reads the part that it needs with `memory__get`, or searches the file with
 command. A link in an answer, `[the report](artifact:report.md)`, shows the
 version of that time.
 
-**Artifacts** are the files made for you: a report, a page, a table, a diagram,
-a picture. The agent marks what it made for you, and you can mark any file, or
-take the mark off, in **Outline**, which lists the marked ones under
-**Artifacts** and the others under **Files**, each beside the message it came
-from. Marking changes nothing else, so nobody is asked.
+The agent gives you a file, such as a report, a page, a table or a picture, by a
+link in its answer. The **Outline** has what you put there, and nothing by itself:
+choose **Keep in outline** on a message, a file or a web link, or select a part of
+one. A file that you add on the Outline page itself is kept too.
 
 In **History**, expand **Prompt cache by process and revision**. Each call
 counts once on the branch where it ran. Read rates use only input tokens
@@ -238,7 +238,7 @@ of machine as **workspace**, a separate one without host projects or network acc
    expiry, restart or the end of the process.
 
 The History screen also lets you copy the file name of a result, download it or
-save it as an artifact.
+save it as a file with a name.
 
 ### Offline shell in local chat
 
@@ -576,13 +576,16 @@ is without `ask` and `responses`: the `consult` skill asks another model with
 
 Calls pass files by name in that release, so the drivers' versions change:
 `core.internet` and `core.workspace` are 3.0, `core.openaiApi` is 2.0, and
-`core.artifacts` and `core.scratch` give way to `core.memory` 1.0. In a skill of
+`core.artifacts` and `core.scratch` give way to `core.memory`. In a skill of
 yours write the new version, take out `max_stream_bytes`, `stream_timeout_ms`,
 `save_as` and the operation `publish`, and give `stt` and `describe` a `file`
 instead of a `ref`. The journal's format changes too, and sessions of an earlier
 release do not open: export what you want to keep first. These skills need the
 binaries and the agent of the same release: after you check out sources, run
 `./aurora rebuild`.
+
+`core.memory` is then 2.0: a file has no mark `artifact`, and the operation `mark`
+is gone. In a skill of yours write the new version and take both out.
 
 ## License
 
