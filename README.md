@@ -161,19 +161,13 @@ the log and the files that its own program keeps, which it cannot open. To make 
 skill stricter, add `"require_approval": true` to a syscall in
 **Admin → Skills**.
 
-**Labels.** To ask only when certain data was read, use a label. In
-**Admin → Skills**, give a syscall a word of yours under **Label results as**,
-such as `internal` on your issue tracker's search, and put the same word under
-**Blocked by** on another, such as `GET` of `web`. Once a session has read
-something labelled `internal`, that `GET` asks you first and says what the
-label came from. You allow it once, or for the session, or not at all. For the
-session means for what it has read so far: an issue it reads later asks again. The
-session's header shows the labels it holds. **Admin → Labels** lists what adds
-each label and what it blocks. The shipped skills use none, so the agent may
-put what it read in a web request, and a web page it reads can try to make it:
-label what must not leave. Your secrets are safe either way: the server adds
-them to requests itself, and takes them, and text that looks like a key, out of
-results and of what the model is sent.
+**Labels.** In **Admin → Skills**, set **Label results as** to `internal` on
+an issue search and **Blocked by** to `internal` on a web request. Once a
+search result is visible in the session revision, the web request asks for
+approval even if the result was never opened. Allow once or remember the
+decision for that label, grant, operation, arguments and file versions.
+Another matching label or a different request asks again. **Admin → Labels**
+lists what adds each label and what it blocks.
 
 | Skill | Grants |
 | --- | --- |
