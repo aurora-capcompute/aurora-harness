@@ -304,7 +304,7 @@ cmd_up() {
   [[ "$AURORA_UI_ADDR" =~ ^(127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})$ ]] &&
     (( BASH_REMATCH[2] <= 65535 )) || die "Use a loopback address and a valid UI port"
   if [[ -n ${AURORA_PROJECT_ROOTS+x} && -z ${AURORA_FILE_ROOTS+x} ]]; then
-    export AURORA_FILE_ROOTS="${AURORA_PROJECT_ROOTS:+$AURORA_PROJECT_ROOTS:}$ROOT/docs"
+    export AURORA_FILE_ROOTS="${AURORA_PROJECT_ROOTS:+$AURORA_PROJECT_ROOTS:}$ROOT/library"
   fi
   pid_alive dist && die "already running; use ./aurora restart"
   binaries
@@ -314,7 +314,7 @@ cmd_up() {
     say "no aurora-gateway in bin/$(platform): starting without it (./aurora rebuild builds it, with Rust)"
     gateway=0
   fi
-  mkdir -p "$RUN" "$LOCAL/logs" "$DATA" "$ROOT/docs"
+  mkdir -p "$RUN" "$LOCAL/logs" "$DATA" "$ROOT/library"
   # The choice, not the fallback above: a restart keeps the gateway off only
   # where up was told --no-gateway, so a machine that later gains the binary
   # gets it. A plain up clears the marker.
@@ -347,7 +347,7 @@ cmd_up() {
   # API, and sends the UI's Peers to the gateway's socket, which the gateway
   # opens once it starts.
   say "starting aurora-dist (socket $SOCK, UI http://$AURORA_UI_ADDR)"
-  local dist_flags=(-docs "$ROOT/docs" -skills-opt-in "$opt_in" -config "$ROOT/aurora.json"
+  local dist_flags=(-library "$ROOT/library" -skills-opt-in "$opt_in" -config "$ROOT/aurora.json"
     -addr "$AURORA_UI_ADDR" -ui)
   [[ -z ${AURORA_DEFAULT_PROFILE:-} ]] || dist_flags+=(-default-profile "$AURORA_DEFAULT_PROFILE")
   [[ $admin == 1 ]] && dist_flags+=(-admin)
@@ -636,7 +636,7 @@ EOF
   unset AURORA_SECRET_LLM_KEY_FILE
   export AURORA_SECRET_LLM_KEY=fixture-llm-key AURORA_PROJECT_ROOTS="$dir/repo" AURORA_FILE_ROOTS="$dir/repo"
   # Compile the integrations with disposable bindings. Do not invoke them.
-  mkdir -p "$dir/docs" "$dir/repo/.git" "$dir/opt-in"
+  mkdir -p "$dir/library" "$dir/repo/.git" "$dir/opt-in"
   local fixture_repo="$dir/repo"
   HOME="$dir" AURORA_GIT_REPOS="$fixture_repo" AURORA_FZF_ROOTS="$fixture_repo" AURORA_TWG_PATH=/usr/bin/true python3 -I "$ROOT/dev/local_skills.py" "$dir/opt-in"
   [[ -s "$dir/opt-in/workspace.json" ]] || die "Missing workspace binding"
@@ -647,7 +647,7 @@ cfg = json.loads(pathlib.Path(sys.argv[1]).read_text())
 cfg.pop("addr", None)
 pathlib.Path(sys.argv[2]).write_text(json.dumps(cfg))
 PYTHON
-  start_dist "$dir/data" "$skills_dir" "$dir/dist.log" "$dir/dist.pid" -docs "$dir/docs" -skills-opt-in "$dir/opt-in" -config "$dir/aurora.json" -ui -addr "127.0.0.1:$ui_port"
+  start_dist "$dir/data" "$skills_dir" "$dir/dist.log" "$dir/dist.pid" -library "$dir/library" -skills-opt-in "$dir/opt-in" -config "$dir/aurora.json" -ui -addr "127.0.0.1:$ui_port"
   SOCK="$dir/data/aurora.sock"
   # The Unix socket must not offer local UI grants.
   api GET /v1/skills | python3 -c '

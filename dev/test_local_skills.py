@@ -38,11 +38,11 @@ class HostSkillsTest(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_docs_are_finder_defaults_only(self):
-        docs = local_skills.ROOT / "docs"
-        docs.mkdir()
+    def test_library_is_finder_defaults_only(self):
+        library = local_skills.ROOT / "library"
+        library.mkdir()
         with patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(searched(), [str(docs)])
+            self.assertEqual(searched(), [str(library)])
             self.assertEqual(offered({"fzf": {"enabled": False}}), {})
             os.environ["AURORA_GIT_REPOS"] = "."
             self.assertEqual(offered(), {})

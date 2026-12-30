@@ -8,8 +8,10 @@
 aurora.local.json
 
 # Your documents and the lessons the agent saved.
-docs/*
-!docs/.gitkeep
+# Keep local material private on checkouts that still have the old directory.
+/docs/
+library/*
+!library/.gitkeep
 
 # Editor and OS clutter.
 .DS_Store

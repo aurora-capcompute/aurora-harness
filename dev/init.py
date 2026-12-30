@@ -49,7 +49,7 @@ def ask_text(question, default=""):
 # ---- the integrations ---------------------------------------------------------
 
 def finder(previous):
-    answer = ask_text("  Extra repositories for filename search (docs included, absolute paths, comma-separated)",
+    answer = ask_text("  Extra repositories for filename search (library included, absolute paths, comma-separated)",
                       ",".join(previous.get("repos", [])))
     repos = []
     for item in (p.strip() for p in answer.split(",") if p.strip()):
@@ -78,7 +78,7 @@ def atlassian(_):
 # Each one's title, what it does, its setup, the program it needs and how to
 # install that: without it, the integration is left alone.
 INTEGRATIONS = {
-    "fzf": ("File search", "search filenames in docs/ and chosen checkouts and request approval for previews", finder, None, None),
+    "fzf": ("File search", "search filenames in library/ and chosen checkouts and request approval for previews", finder, None, None),
     "atlassian": ("Jira and Confluence", "search and read them, never write, through Atlassian's twg", atlassian,
                   "twg", "brew install --cask teamwork-graph-cli, then twg login"),
 }

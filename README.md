@@ -102,7 +102,7 @@ header switches between this Aurora and a peer that granted it control.
 Use the ignored `aurora.local.json` for machine settings. For example,
 `{"addr":"127.0.0.1:8091","workspace":{"roots":["/absolute/project"]}}`
 limits which folders can be projects and sets the default file search roots
-alongside `docs/`. An empty roots list disables project access. Omit roots to allow any project folder.
+alongside `library/`. An empty roots list disables project access. Omit roots to allow any project folder.
 Every project mount requires approval. Environment overrides take precedence.
 Restart after edits.
 
@@ -148,9 +148,9 @@ profile (`skills/profiles/base.json`): `model`, `consult`, `writing`,
 is installed and the skill loader adds it when a task needs it, without asking
 you: the investigation method (`investigation`)
 when you ask for an investigation or a precise, verified answer; `browser`,
-`docs`, `code-collaboration`, the host integrations and the skills you
+`library`, `code-collaboration`, the host integrations and the skills you
 installed (`dev install`). To ship another selection, put a file
-such as `{"skills":["model","docs"]}` in `skills/profiles/reader.json`
+such as `{"skills":["model","library"]}` in `skills/profiles/reader.json`
 and set `AURORA_DEFAULT_PROFILE=reader`; a choice saved in **Admin → Profiles**
 takes precedence, and an explicit skill list always does.
 
@@ -177,7 +177,7 @@ lists what adds each label and what it blocks.
 | `browser` | a real Firefox in a window: pages, snapshots, clicks, fields and keys; it hands the browser to you to sign in ([The browser](#the-browser)) |
 | `notes` | One file of the session, `notes.md`, for decisions, open questions and next checks (`notes__get`, `notes__append`, `notes__set`). It is the memory driver with the file's name fixed: copy it to keep another file of your own |
 | `visualization` | On-demand guidance for diagrams and charts. Grants no tools. |
-| `docs` | Search and read your documents, and save a shared lesson with your approval. |
+| `library` | Search and read your documents, and save a shared lesson with your approval. |
 | `skill-loader` | list skills and add or remove them for the session, without asking |
 | `skill-writer` | writing a skill when none fits, and asking you to allow it (`core.skills`) |
 | `code-collaboration` | instructions only. Guides software design, implementation, debugging, refactoring and review |
@@ -367,7 +367,7 @@ Environment variables still override for scripted setups:
 
 | Skill | Setting | Access |
 | --- | --- | --- |
-| `fzf` | `AURORA_FZF_ROOTS` | Trusted local directories for live file search. Defaults to configured Git roots and `docs/`. Set an empty value to disable. |
+| `fzf` | `AURORA_FZF_ROOTS` | Trusted local directories for live file search. Defaults to configured Git roots and `library/`. Set an empty value to disable. |
 | `fzf` | `AURORA_GIT_REPOS` | Default search roots, as colon-separated absolute checkout paths. Use Git inside an approved workspace. |
 | `atlassian` | `AURORA_TWG_PATH` | The `twg` to run, by its absolute path, without `./aurora init`. |
 
@@ -377,7 +377,7 @@ search filenames. Use `~:` to pick a root or `~app:src` to search only the
 Select a result to insert its root-relative path into the draft
 without reading the file. For an approved preview, use `%read_file(src/main.go)`
 or specify the checkout with `%read_file(app:src/main.go)`. File search
-defaults to configured Git roots and the local `docs/` directory. The finder does not follow symlinks. Search linked files under their registered source checkout. Set `AURORA_FZF_ROOTS` to a colon-separated
+defaults to configured Git roots and the local `library/` directory. The finder does not follow symlinks. Search linked files under their registered source checkout. Set `AURORA_FZF_ROOTS` to a colon-separated
 list of absolute local directories to replace them, or an empty value to
 disable the finder. Restart after changes. Use trusted directories only.
 Names are searchable without approval and filename filters cannot identify
@@ -417,8 +417,10 @@ only skills that make instances of `core.internet` and `core.httpTemplate`.
 Leave out `strict_tools` unless the model's provider supports strict function
 calling. Keep the instance's name `model`: it is the one the agent runs on.
 
-**Documents:** Markdown files in `docs/` are what the `docs` skill searches.
-Lessons the agent saves (with your approval) go to `docs/lessons/`.
+The `library` skill runs `library__run` in the offline base VM. It sees indexed
+Markdown from `library/` at `/memory/library` read-only, without session files
+or host project mounts. Use `lessons__remember` to propose a shared lesson.
+Lessons the agent saves (with your approval) go to `library/lessons/`.
 
 **Calls that take long:** a call to the web, an MCP server, a command, a
 workspace or another model that takes more than 10 seconds goes on by itself.

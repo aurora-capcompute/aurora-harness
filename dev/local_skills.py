@@ -39,9 +39,9 @@ def finder_defaults(state):
         if "AURORA_PROJECT_ROOTS" not in os.environ and not (p.is_absolute() and (p / ".git").exists()):
             raise Unavailable(f"{p} is not the absolute path of a Git checkout")
     roots = sorted({str(p.resolve()) for p in paths})
-    docs = ROOT / "docs"
-    if docs.is_dir() and not docs.is_symlink():
-        roots.append(str(docs))
+    library = ROOT / "library"
+    if library.is_dir() and not library.is_symlink():
+        roots.append(str(library))
     return roots
 
 
