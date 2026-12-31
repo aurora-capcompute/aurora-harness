@@ -1,0 +1,30 @@
+{
+  "description": "Run the full agent with Qwen3.5-9B. Select and download it in Admin → Services.",
+  "instructions": "",
+  "drivers": [
+    {
+      "name": "model",
+      "driver": "core.openaiApi",
+      "version": "2.3",
+      "rerun_unfinished": true,
+      "settings": {
+        "provider": "local",
+        "default_model": "Qwen3.5-9B",
+        "small_model": false,
+        "supports_thinking": true,
+        "thinking_enabled": true,
+        "context_tokens": 65536,
+        "max_output_tokens": 8192,
+        "timeout": "30m"
+      },
+      "session_settings": [
+        "thinking_enabled"
+      ],
+      "syscalls": [
+        {
+          "name": "chat"
+        }
+      ]
+    }
+  ]
+}

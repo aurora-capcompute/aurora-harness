@@ -15,8 +15,8 @@
 #                                  only; set reads a value hidden; import moves .env's
 #                                  AURORA_SECRET_* there. Changes need no restart
 #   ./aurora local [status | download | start | stop | unload | log]
-#                                  the small model on this Mac (local-model/), as in Admin →
-#                                  Services: the profiles local and local-tools run on it
+#                                  the selected model on this Mac (local-model/), as in Admin →
+#                                  Services: the local-agent profile follows the selection
 #   ./aurora down                  stop them
 #   ./aurora restart               down, then up as it was (picks up .env changes; skill
 #                                  edits need none)
@@ -661,7 +661,7 @@ for skill in skills:
     error = skill.get("error") or skill.get("invalid")
     if error:
         sys.exit(skill["name"] + ": " + error)
-expected = {"workspace", "model-local", "tools-local", "fzf", "atlassian"}
+expected = {"workspace", "model-local", "model-local-agent", "tools-local", "fzf", "atlassian"}
 actual = {s["name"] for s in skills if s.get("opt_in")}
 if actual != expected:
     sys.exit(f"unexpected opt-in skills {sorted(actual)}, expected {sorted(expected)}")'
@@ -974,7 +974,8 @@ import json, sys
 s = next(s for s in json.load(sys.stdin) if s["id"] == "local-model")
 print("local model:", s["state"] + ".", s["detail"], s.get("error", ""))
 if s.get("progress"):
-    print("%d of %d MB" % (s["progress"]["done"] // 10**6, s["progress"]["total"] // 10**6))
+    done, total = s["progress"]["done"] // 10**6, s["progress"].get("total", 0) // 10**6
+    print(f"{done} of {total} MB" if total else f"{done} MB")
 for f in s.get("facts", []):
     print("  %s: %s" % (f["name"], f["value"]))'
 }

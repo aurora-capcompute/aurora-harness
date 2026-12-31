@@ -1,0 +1,9 @@
+{
+  "description": "Run the full agent with Qwen3.5-9B. Select and download it in Admin → Services. Other skills available on demand.",
+  "skills": [
+    "model-local-qwen",
+    "notes",
+    "writing",
+    "skill-loader"
+  ]
+}

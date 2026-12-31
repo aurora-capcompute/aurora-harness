@@ -447,35 +447,84 @@ new session with everything the first one holds.
 
 ## A model on this Mac
 
-A session can run on a small model on this Mac instead of DeepSeek: LFM3-1.7B,
-which Aurora runs itself with llama.cpp, as the phone app does. It is private
-and works offline, good for chat, small functions and scripts, and simple
-questions; it is no match for DeepSeek on long tasks, and it states wrong
-things with confidence.
+Open **Admin → Services → Local model**. Select a preset and click **Download**.
+Aurora keeps downloaded weights on disk and runs one model at a time. Switching
+unloads the old model. Wait for any current answer to finish first.
 
-Open **Admin → Services** and download the model once (1.05 GB). Then choose a
-profile in the composer: `local` (chat and code, no tools) or `local-tools`
-(web, offline commands, your folders, files and a confirmation gate, under one
-short set of rules, the skill `tools-local`).
+| Composer profile | Local model | Agent |
+| --- | --- | --- |
+| `local-agent` | Follows the Services selection | Full agent with skills on demand |
+| `local-qwen` | Qwen3.5-9B | Full agent with skills on demand |
+| `local` | LFM3-1.7B | Short instructions, no tools |
+| `local-tools` | LFM3-1.7B | Short instructions and the `tools-local` skill |
 
-The first question loads the model, in a few seconds, and it leaves memory (1
-to 2 GB) after ten idle minutes. The same page loads or unloads it now, stops
-it, changes the idle time, shows its log, and deletes the model.
-`./aurora local [status | download | start | stop | unload | log]` does it from
-a terminal. While the model is stopped or missing, the two profiles cannot be
-chosen.
+The presets include LFM3-1.7B (1.05 GB), [Qwen3.5-9B Q4_K_M](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/blob/main/Qwen3.5-9B-Q4_K_M.gguf)
+and [Ornith-1.0-9B Q5_K_M](https://huggingface.co/ornith-ai/Ornith-1.0-9B-GGUF/blob/main/ornith-1.0-9b-Q5_K_M.gguf).
+Check each model's license before use. **Configure** sets context length, maximum
+output, temperature, top p and top k per model. Reduce context if memory runs low.
+Use **Configure → Use native context** to select the publisher's native window.
+The presets use these starting values for a Mac with 24 GB of unified memory.
 
-The engine is in `bin/darwin-arm64/local-model/`. It runs as a process of its
-own, in a sandbox: no network but its port on 127.0.0.1, behind a key that is
-new each time, no other program, and none of your files. The download is checked
-against a digest in Aurora. `local-model/tools-lora.gguf` is an adapter (LoRA)
-trained on the rules of `tools-local`: with it the model chose the right tool in
-79 of 80 test cases, without it in 56. It is trained on that exact prompt, so
-train it again after changing the skill, or switch it off in Services. The skill
-is `model-local` (`local-model/`): its `context_tokens` is the context the model
-is loaded with, and its `small_model` gives the agent short rules, the granted
-tools alone and at most 12 turns. The model has its own license, free below 10
-million US dollars of yearly revenue; llama.cpp has the MIT license.
+| Model | Context | Output | Temperature | Top p | Top k |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [LFM3-1.7B](https://huggingface.co/LiquidAI/LFM3-1.7B) | 32,768 | 4,096 | 0.1 | 1 | 50 |
+| [Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B) | 65,536 | 8,192 | 0.6 | 0.95 | 20 |
+| [Ornith-1.0-9B](https://huggingface.co/ornith-ai/Ornith-1.0-9B) | 65,536 | 8,192 | 0.6 | 0.95 | 20 |
+
+These are starting points for agent and coding tasks. All three models specify
+262,144 positions. On the two 9B models, the full-attention cache at that
+length alone takes about 8 GiB with 16-bit keys and values. At 65,536 it takes
+about 2 GiB. Allow additional space for the model, other state and your apps.
+For custom files set context according to the checkpoint and available memory.
+Local inference uses Chat Completions. Aurora handles asynchronous driver
+results through the regular chat protocol.
+
+Installed models appear as opt-in skills in **Admin → Skills**. The full-agent
+skill for Qwen is `model-local-qwen`. Custom names include a short suffix.
+Removing the weights hides the automatic entry. Your copies and the template
+skills `model-local` and `model-local-agent` stay available.
+
+New processes pick up the selection and settings. An existing process needs its
+original configuration to continue. Restart it to use the new configuration.
+
+**Add model** accepts a direct public HTTPS link to a single GGUF, without
+credentials or query parameters. Enter the publisher's SHA-256. Choose a model
+and chat template supported by the bundled llama.cpp, including tool calling if
+you want the agent to use tools. Aurora verifies the checksum and GGUF signature
+before installing each file. This cannot establish model compatibility or quality.
+
+### Using a post-trained model
+
+Train and export outside Aurora. For a merged checkpoint, use **Add model**.
+For a LoRA, select the exact base model, open **Configure → Optional LoRA
+adapter** and supply the exported GGUF adapter and its own SHA-256. Use a URL
+or copy the file to the imports directory. For example, from the harness root
+
+```sh
+mkdir -p .local/data/local-model/imports
+cp /path/to/my-adapter.gguf .local/data/local-model/imports/
+shasum -a 256 .local/data/local-model/imports/my-adapter.gguf
+```
+
+Enter only `my-adapter.gguf` as the filename, save and click **Install model and
+LoRA**. The same import procedure works for merged weights. Use **Import GGUF**
+for a local checkpoint without an adapter. The installer keeps the original.
+It accepts files up to 64 GiB. Use a compatible tokenizer and prompt template.
+
+To reproduce the small-model workflow, open **Admin → Skills → model-local →
+Copy skill**, give it a unique name, choose your model under `default_model`
+and save. Create a profile pairing the copy with `tools-local`. Use only one
+skill providing `model` per profile. Keep `small_model` enabled for the short
+rules, granted tools and 12-turn limit. Match the training prompt to those
+rules and tool definitions. Aurora's bundled `local-model/tools-lora.gguf`
+was trained for LFM3-1.7B and `tools-local` only. You can disable it in Services.
+To customize the full agent instead, copy `model-local-agent`.
+
+The first question loads the model. By default it unloads after ten idle
+minutes. Use Services or `./aurora local [status | download | start | stop |
+unload | log]` to manage it. The sandboxed engine in
+`bin/darwin-arm64/local-model/` listens on loopback with a new key each time.
+Inference runs locally. Granted tools such as web access can still use the network.
 
 ## The browser
 

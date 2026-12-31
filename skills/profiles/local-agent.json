@@ -1,0 +1,9 @@
+{
+  "description": "Use the model selected in Admin → Services with the full agent and offline compute. Other skills available on demand.",
+  "skills": [
+    "model-local-agent",
+    "notes",
+    "writing",
+    "skill-loader"
+  ]
+}
