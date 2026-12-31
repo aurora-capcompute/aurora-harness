@@ -570,25 +570,26 @@ The host integrations are offered only when each one's own check passes at
 start, such as real checkouts in `AURORA_GIT_REPOS`; `up` says why one is
 left out.
 
-The next release drops the skills `gate`, `compute`, `progress` and `artifacts`:
+**Before upgrading to 0.20.0**, export what you need using the old release.
+The journal format changed. Earlier sessions do not open in 0.20.0.
+Keep the old checkout and its data if you need to revisit those sessions.
+Start 0.20.0 in a fresh checkout. Move any Markdown you want to keep using
+from `docs/` to `library/`.
+
+Version 0.20.0 drops the skills `gate`, `compute`, `progress` and `artifacts`:
 they are part of every process now, as `sys.gate` (the tool `sys_gate`),
 `sys.compute` (`sys_compute__run`), the agent's instructions and the session's
 files. A profile of yours that names them goes on without them. The model driver
 is without `ask` and `responses`: the `consult` skill asks another model with
 `chat`, so add `consult` to a profile that should consult.
 
-Calls pass files by name in that release, so the drivers' versions change:
-`core.internet` and `core.workspace` are 3.0, `core.openaiApi` is 2.0, and
-`core.artifacts` and `core.scratch` give way to `core.memory`. In a skill of
+Calls now pass files by name. The bundled skills use `core.internet` 3.2,
+`core.workspace` 3.1 and `core.openaiApi` 2.3.
+`core.artifacts` and `core.scratch` give way to `core.memory` 2.0. In a skill of
 yours write the new version, take out `max_stream_bytes`, `stream_timeout_ms`,
 `save_as` and the operation `publish`, and give `stt` and `describe` a `file`
-instead of a `ref`. The journal's format changes too, and sessions of an earlier
-release do not open: export what you want to keep first. These skills need the
-binaries and the agent of the same release: after you check out sources, run
-`./aurora rebuild`.
-
-`core.memory` is then 2.0: a file has no mark `artifact`, and the operation `mark`
-is gone. In a skill of yours write the new version and take both out.
+instead of a `ref`. Remove the `artifact` mark and the `mark` operation.
+Use the binaries and agent bundled with the same release.
 
 ## License
 
